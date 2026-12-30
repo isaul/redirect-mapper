@@ -1,6 +1,6 @@
 const fs = require("fs"), vm=require("vm"), assert=require("assert"), path=require("path");
 const els=new Map();
-function el(id){if(!els.has(id))els.set(id,{value:id==="pageSize"?"50":id==="filter"?"all":"",checked:false,hidden:false,addEventListener(){},showModal(){},close(){}});return els.get(id)}
+function el(id){if(!els.has(id))els.set(id,{value:id==="pageSize"?"50":id==="filter"?"all":"",checked:false,hidden:false,addEventListener(){},setAttribute(k,v){this[k]=v},showModal(){this.open=true},close(){this.open=false}});return els.get(id)}
 const context={console,URL,Set,Map,Date,Math,JSON,localStorage:{getItem(){return null},setItem(){}},document:{getElementById:el},location:{protocol:"file:",hostname:""},setTimeout,confirm:()=>true,prompt:()=>null,globalThis:null};context.globalThis=context;vm.createContext(context);
 const js=fs.readFileSync(path.join(__dirname,"..","RedirectMapper.html"),"utf8").split("<script>")[1].split("</script>")[0];vm.runInContext(js,context);
 const run=s=>vm.runInContext(s,context);
@@ -13,11 +13,21 @@ equal('urlParse("/old?").request',"/old?");
 equal('parseInventory("URL,Title 1,H1-1\\nhttps://example.com/a,Title,Heading","",true).records.map(r=>[r.url,r.title,r.h1])',[["https://example.com/a","Title","Heading"]]);
 equal('parseInventory("https://example.com/a,b\\nhttps://example.com/c,d","",true).records.map(r=>r.url)',["https://example.com/a,b","https://example.com/c,d"]);
 equal('parseInventory("/a\\n/a\\n/A\\n/a?x=2","https://example.com",true).duplicates',1);
+equal('state.oldText.split("\\n").length',50);
+equal('state.newText.split("\\n").length',20);
+assert(run('state.oldText.split("\\n").every(u=>new URL(u).hostname==="old.example.com")'));
+assert(run('state.newText.split("\\n").every(u=>new URL(u).hostname==="new.example.com")'));
 await run('$("example").onclick();$("match").onclick()');
-equal('state.rows.length',6);
+equal('state.rows.length',50);
+equal('state.targets.length',20);
 equal('state.rows.find(r=>r.source.includes("discontinued")).target',"");
 equal('state.rows.find(r=>r.source.endsWith("/about")).review',"pending");
-run('$("approveStrong").onclick()');
+assert(run('compareSimilarity({confidence:null},{confidence:.25},1)>0&&compareSimilarity({confidence:null},{confidence:.25},-1)>0'));
+run('$("sortSimilarity").onclick()');equal('$("sort").value',"scoreDesc");
+assert(run('filtered().every((r,i,a)=>!i||compareSimilarity(a[i-1],r,-1)<=0)'));
+run('$("sortSimilarity").onclick()');equal('$("sort").value',"scoreAsc");
+assert(run('filtered().every((r,i,a)=>!i||compareSimilarity(a[i-1],r,1)<=0)'));
+run('$("sort").value="original";$("approveStrong").onclick()');
 assert(run('state.rows.filter(eligible).length>=1'));
 assert(run('apacheRules().includes("RewriteCond %{HTTP_HOST}")'));
 assert(run('nginxRules().includes("$request_uri")'));

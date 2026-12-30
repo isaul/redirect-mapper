@@ -1,17 +1,17 @@
 {
   "schema": 1,
-  "sequence": 1,
-  "version": "0.7.1-dev",
-  "commit": "bf1ac3a9045b032c99a3cfeb77846e2b8a4f409b",
+  "sequence": 2,
+  "version": "0.7.2-dev",
+  "commit": "d96407a12de8ac9f509f410589194cf3f2a0d95d",
   "files": {
-    "VERSION": "996e11e9459c8fe45d4f6c69eee0dfe9174b3646d314f5038e315ac023dc29ad",
+    "VERSION": "623232c1b528ba9b088000784583f9f1e550fb3a2f5ffec053680e83744f120f",
     "mapper.py": "572ca5b67b5251e6c07fb4097266977380f697ad7131f1b266600250e3d61be9",
     "scripts/build.py": "f0cfc03e8da88f3dfa82bb3f1c5b5ebeb908f9c20261d89e703c345e8e95baee",
-    "src/index.html": "35e403f29f1b1dc14070397e5710b35f051a606c3daf137e64d343259018298e",
-    "src/styles.css": "b66c2fea2d6cd12e674cddc48d04f21630f36c94f444003d72c9cc11ba9a6d5f",
+    "src/index.html": "97dac463c043152d33b789ae1023f6e140e81d7be7c0a7d8a5a7d694c858d2c8",
+    "src/styles.css": "f69363fd8ecce8c4f76d3737b455ba70ee5537ac2a72eddb5bc52560192aca17",
     "src/core.js": "207bbd6b64cd3b09b65c5353a386b67def949e5b541beb784895047a9bc9af83",
     "src/validation.js": "a39424b5a5172d9365378787179dd575e78d2d3a5ff6be1fda34c69b6cb91647",
     "src/exports.js": "c204536242a5b84f75f10d79af24bfc19405ab7906528787c53c895b78bff419",
-    "src/app.js": "ec75c94869e19e33ee3e5364c6584a647457ac97091d75a12b21dff93997d1be"
+    "src/app.js": "9175f652b004a5ba18fac074f2dae5fe0d944137baac3732d11417833b96aa0b"
   }
 }
