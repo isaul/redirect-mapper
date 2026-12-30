@@ -11,13 +11,34 @@ node tests/test_workflows.js
 git status
 ```
 
+## Secret scanning (one-time setup per clone)
+
+Install [Gitleaks](https://github.com/gitleaks/gitleaks) separately from the app. On macOS:
+
+```bash
+brew install gitleaks
+sh scripts/install-git-hooks.sh
+```
+
+On Linux or Windows, install Gitleaks from its official releases, put it on PATH, and run the installer from a shell (Git Bash on Windows). Gitleaks 8.30.1 is the version used in CI. The installer sets a repo-local Git hook path; it refuses to replace active custom hooks. Existing custom-hook users should integrate the staged scan in their hook instead.
+
+The versioned pre-commit hook scans staged changes and exits unsuccessfully if a finding is detected, the scan fails, or Gitleaks is missing. It redacts matched secrets. GitHub's push protection and the separate Secret scan workflow cover remote pushes and pull requests, including commits made through web or API tools that do not run local hooks.
+
+Run a manual history scan before publishing changes or investigating an alert:
+
+```bash
+gitleaks git --config .gitleaks.toml --log-opts="--all" --redact=100 --no-banner --exit-code 1 --ignore-gitleaks-allow .
+```
+
+A successful scan is not a guarantee. Store client projects, crawls and exports outside the repository; the ignore rules cannot prevent every accidental disclosure. Do not bypass secret warnings. If a real credential was committed or published, revoke or rotate it immediately, then investigate and coordinate history cleanup privately.
+
 ## Pull request checklist
 
 - Describe the problem, the behavior change and how to reproduce it.
 - Add a regression test for matching, approval/export, crawl or provider logic changes.
 - Verify unchanged URLs, relative paths, scheme changes, trailing slashes, query strings and explicit no-match decisions where relevant.
 - Preserve existing project imports and review decisions, or document migration behavior.
-- Use synthetic inventories and mocked API calls. Do not commit client domains, API keys, real crawl exports, backups or generated HTML.
+- Run the staged/history secret scan, and use synthetic inventories and mocked API calls. Do not commit client domains, API keys, real crawl exports, backups or generated HTML.
 - Test user-visible changes in a real browser. Server config changes should be tested in real Apache/Nginx instances.
 - Include user-facing documentation for changed workflows and any known limitation.
 
