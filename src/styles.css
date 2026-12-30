@@ -19,3 +19,32 @@
 .sort-controls button[aria-pressed=true]{background:#dcefee;border-color:#7eb4b4;color:#1d4e50}
 
 .export-dialog{width:min(570px,calc(100vw - 32px));overflow-wrap:anywhere}.export-dialog p{margin:12px 0}.export-dialog .row{margin-top:14px}.export-dialog .subtle{line-height:1.5}.export-dialog #exportPath{white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* Guided migration workflow and grouped review actions. */
+.workflow-panel{border:1px solid var(--line);background:#fafcfc;border-radius:9px;padding:14px}
+.workflow-intro{margin:12px 0 16px;line-height:1.55;color:#40555e}
+.crawl-settings{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.field{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:650;min-width:0}
+.field input,.field select{width:100%;font-size:14px;font-weight:400}.field .subtle{font-weight:400;line-height:1.45}
+.workflow-tip{padding:12px;border:1px solid #dce9e8;background:#f0f7f6;border-radius:7px;color:#315a5c;line-height:1.55;font-size:13px}
+.workflow-next{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between;align-items:center;padding:15px;background:#eef6f5;border-radius:9px}
+.workflow-next>div:first-child{flex:1;min-width:220px}.workflow-next p{margin-top:4px;line-height:1.5}
+.review-filter{border:1px solid var(--line);border-radius:9px;padding:14px;background:#fafcfc}
+.filter-grid{display:grid;grid-template-columns:minmax(190px,2fr) repeat(4,minmax(120px,1fr)) minmax(86px,.55fr);gap:12px;margin-top:12px}
+.directory-shortcuts{margin-top:14px}.directory-shortcuts summary{font-size:12px}
+.review-tools{margin:16px 0;gap:12px}.bulk-panel{margin:16px 0;padding:12px 14px;background:#eef6f5;border:1px solid #cfe3e0;border-radius:9px}
+.bulk-heading{padding-bottom:10px;margin-bottom:10px;border-bottom:1px solid #d5e7e5}.bulk-actions{gap:10px}
+.action-menu{position:relative;min-width:0}
+.action-menu>summary{display:flex;align-items:center;gap:8px;list-style:none;background:white;border:1px solid var(--line);border-radius:7px;padding:8px 12px;color:#243d45;font-weight:600}
+.action-menu>summary::-webkit-details-marker{display:none}.action-menu>summary::after{content:"▾";font-size:11px;color:#687984}.action-menu[open]>summary{border-color:#86b9b6;background:#f4f9f8}
+.menu-panel{position:absolute;top:calc(100% + 6px);left:0;z-index:8;width:max-content;max-width:min(290px,85vw);min-width:195px;background:#fff;border:1px solid var(--line);border-radius:9px;box-shadow:0 8px 24px #142c3324;padding:6px;display:flex;flex-direction:column;gap:3px}
+.review-tools>.action-menu .menu-panel{left:auto;right:0}.menu-panel button{border:0;text-align:left;font-weight:500;white-space:normal;line-height:1.4}
+.stats{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
+dialog{color:#18242d;background:#fff;max-height:calc(100dvh - 36px);overflow:auto}
+dialog h2{font-size:19px;margin:0 0 6px}dialog p{line-height:1.55;margin-top:10px}.app-dialog{width:min(520px,calc(100vw - 32px))}
+.dialog-actions{display:flex;justify-content:flex-end;gap:9px;flex-wrap:wrap;margin-top:20px}
+.danger-confirm{background:#a12c32;border-color:#a12c32;color:#fff}.danger-confirm:hover{background:#84242a}
+.action-toast{position:fixed;top:18px;right:18px;z-index:120;display:flex;gap:12px;align-items:flex-start;width:min(410px,calc(100vw - 36px));padding:14px 16px;background:#fff;color:#233d42;border:1px solid #bbd1d3;border-left:4px solid #167c80;border-radius:10px;box-shadow:0 8px 32px #172b3a26}
+.action-toast.problem{border-left-color:#a12c32}.action-toast p{font-size:13px;line-height:1.45;margin-top:5px;overflow-wrap:anywhere}.action-toast button{padding:2px 7px;font-size:18px;margin-left:auto}
+@media(max-width:1100px){.filter-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.crawl-settings{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.filter-grid,.crawl-settings{grid-template-columns:1fr}.menu-panel{position:static;width:100%;max-width:100%;box-shadow:none;margin-top:5px}.bulk-actions>.action-menu{width:100%}}

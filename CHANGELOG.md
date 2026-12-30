@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.4-dev
+
+- Added guided crawl settings with recommended defaults, explicit Firecrawl key and billing guidance, and a direct path to generate mappings after a crawl.
+- Matching, crawling and HTTP checks now use centered progress and result windows; revisit the last mapping report from review tools.
+- Replaced browser-native confirmation and destination-input prompts with styled app dialogs. Added visible action feedback, including skipped, empty and blocked selections.
+- Organized review filters, directory shortcuts, review tools, and bulk actions into separate groups and compact menus.
+
 ## 0.7.3-dev
 
 - Center AI review progress in the viewport.

@@ -3,7 +3,54 @@ const $=id=>document.getElementById(id), STORE="redirect-mapper-v6", isServer=lo
 let state={version:6,meta:{},rows:[],targets:[],oldText:"",newText:"",oldBase:"",newBase:"",provider:"openrouter",model:"",checks:{}}, selected=new Set(), undo=null, page=0, busy=false, stopped=false, controller=null, choiceId=null, visible=[], storageOK=true;
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const id=()=>globalThis.crypto?.randomUUID?.()||Math.random().toString(36).slice(2)+Date.now();
-function notify(s,bad=false){$("notice").hidden=false;$("notice").textContent=s;$("notice").className="message section"+(bad?" problem":"")}
+let toastTimer=null,actionResolver=null,actionInputMode=false,resultCallback=null,lastMatchReport=null;
+function notify(s,bad=false,force=false){
+ $("notice").hidden=false;$("notice").textContent=s;$("notice").className="message section"+(bad?" problem":"");
+ if(busy&&!force&&!bad)return;
+ $("toastTitle").textContent=bad?"Needs attention":"Redirect Mapper";$("toastMessage").textContent=s;
+ $("actionToast").className="action-toast"+(bad?" problem":"");$("actionToast").hidden=false;
+ clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("actionToast").hidden=true,bad?12000:6500);
+}
+$("closeToast").onclick=()=>{$("actionToast").hidden=true;clearTimeout(toastTimer)};
+function ask(title,message,{label="Continue",danger=false,input=false}={}){
+ if(actionResolver)return Promise.resolve(input?null:false);
+ const dialog=$("actionDialog");actionInputMode=input;$("actionTitle").textContent=title;$("actionMessage").textContent=message;
+ $("actionConfirm").textContent=label;$("actionConfirm").className=danger?"danger-confirm":"primary";
+ $("actionInputField").hidden=!input;$("actionInput").value="";$("actionError").hidden=true;
+ return new Promise(resolve=>{actionResolver=resolve;dialog.showModal();if(input)$("actionInput").focus?.()});
+}
+function finishAction(accepted,alreadyClosed=false){
+ if(!actionResolver)return;
+ let value=actionInputMode?(accepted?$("actionInput").value.trim():null):accepted;
+ if(actionInputMode&&accepted&&!value){$("actionError").hidden=false;$("actionError").textContent="Enter a destination URL or relative path.";return}
+ const resolve=actionResolver;actionResolver=null;if(!alreadyClosed)$("actionDialog").close();resolve(value);
+}
+$("actionConfirm").onclick=()=>finishAction(true);$("actionCancel").onclick=()=>finishAction(false);
+$("actionDialog").oncancel=e=>{e.preventDefault();finishAction(false)};
+$("actionDialog").onclose=()=>{if(!$("actionDialog").open)finishAction(false,true)};
+$("actionInput").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();finishAction(true)}};
+function showResult(report){
+ $("resultTitle").textContent=report.title;$("resultMessage").textContent=report.message;
+ $("resultMetrics").innerHTML=report.metrics.map(([label,count])=>'<div><strong>'+esc(count)+'</strong><span>'+esc(label)+'</span></div>').join("");
+ $("resultDetails").innerHTML=(report.details||[]).map(([label,count])=>'<dt>'+esc(label)+'</dt><dd>'+esc(count)+'</dd>').join("");
+ $("resultDetails").hidden=!(report.details||[]).length;$("resultNext").textContent=report.next||"";$("resultNext").hidden=!report.next;
+ resultCallback=report.action||null;$("resultAction").hidden=!resultCallback;$("resultAction").textContent=report.actionLabel||"Continue";
+ if(!$("resultDialog").open)$("resultDialog").showModal();
+}
+$("closeResult").onclick=()=>$("resultDialog").close();
+$("resultAction").onclick=()=>{const action=resultCallback;$("resultDialog").close();if(action)return action()};
+$("lastMatchReport").onclick=()=>{if(lastMatchReport&&!busy)showResult(lastMatchReport);else notify("Generate mapping suggestions first.",true)};
+function clearMatchReport(){lastMatchReport=null;$("lastMatchReport").hidden=true}
+function reviewPending(){ $("filter").value="pending";$("search").value="";$("groupFilter").value="all";$("matchFilter").value="all";page=0;render();$("reviewPanel").scrollIntoView?.({behavior:"smooth",block:"start"});notify("Showing pending mappings. Select rows for AI review or approve them after checking relevance.") }
+function workActivity(title,total,message){
+ $("aiActivity").hidden=false;$("aiActivityTitle").textContent=title;$("aiActivityStop").textContent="Stop";$("aiActivityStop").disabled=false;
+ $("aiActivityProgress").max=Math.max(1,total);$("aiActivityProgress").value=0;$("aiActivityStatus").textContent=message;$("aiActivityCounts").textContent="0 of "+total+" processed";progress(0,total);
+}
+function workProgress(done,total,message){
+ progress(done,total);$("aiActivityProgress").max=Math.max(1,total);$("aiActivityProgress").value=done;
+ $("aiActivityStatus").textContent=message;$("aiActivityCounts").textContent=done+" of "+total+" processed";
+}
+function closeWork(){$("aiActivity").hidden=true}
 function snapshot(){undo=JSON.stringify(state)}
 function capture(){for(const k of ["oldText","newText","oldBase","newBase","provider","model"])state[k]=$(k).value}
 function save(){capture();try{localStorage.setItem(STORE,JSON.stringify(state));$("saved").textContent="Saved locally";storageOK=true}catch{$("saved").textContent="Autosave unavailable; save project";storageOK=false}}
@@ -27,17 +74,17 @@ function filtered(){let f=$("filter").value,q=$("search").value.toLowerCase(),me
  return cmp?list.sort(cmp):list}
 function updateGroups(){let counts=new Map();for(const r of state.rows){let g=sourceGroup(r.source),v=counts.get(g)||{all:0,pending:0};v.all++;if(r.review==="pending")v.pending++;counts.set(g,v)}let prev=$("groupFilter").value||"all";$("groupFilter").innerHTML='<option value="all">All source directories</option>'+[...counts].sort((a,b)=>b[1].all-a[1].all).map(([g,v])=>'<option value="'+esc(g)+'">'+esc(g)+' ('+v.pending+' pending / '+v.all+')</option>').join("");$("groupFilter").value=counts.has(prev)?prev:"all";$("groupSummary").innerHTML=[...counts].sort((a,b)=>b[1].pending-a[1].pending).slice(0,8).map(([g,v])=>'<button class="tiny" data-group="'+esc(g)+'">'+esc(g)+' · '+v.pending+' pending</button>').join("")}
 function render(){syncSortControls();$("importReport").hidden=!(state.importIssues||[]).length;validate();updateGroups();let r=state.rows,ready=r.filter(eligible).length;let metrics=[["Sources",r.length,"all"],["Direct suggestions",r.filter(x=>x.review==="pending"&&x.target).length,"direct"],["Section fallbacks",r.filter(x=>x.review==="pending"&&!x.target&&x.fallback).length,"fallback"],["No candidate",r.filter(x=>x.review==="pending"&&!x.target&&!x.fallback).length,"none"],["Ready redirects",ready,"approved"],["Retired (410)",r.filter(retiredReady).length,"retired"],["No redirect",r.filter(x=>x.review==="no").length,"unchanged"]];$("stats").innerHTML=metrics.map(([l,n,f])=>'<button class="metric" data-filter="'+f+'"><strong>'+n.toLocaleString()+'</strong><small>'+l+'</small></button>').join("");
- let f=filtered(),size=Number($("pageSize").value);page=Math.min(page,Math.max(0,Math.ceil(f.length/size)-1));visible=f.slice(page*size,(page+1)*size);
+ let f=filtered(),size=Number($("pageSize").value);$("filterCount").textContent=f.length+" of "+state.rows.length+" mappings";page=Math.min(page,Math.max(0,Math.ceil(f.length/size)-1));visible=f.slice(page*size,(page+1)*size);
  $("rows").innerHTML=visible.length?visible.map(x=>{let [label,cls]=displayStatus(x);return '<tr data-id="'+esc(x.id)+'"><td><input class="pick" type="checkbox" aria-label="Select row" '+(selected.has(x.id)?"checked":"")+'></td><td><div class="url">'+esc(x.source)+'</div>'+statusTag(x.source)+(x.sourceTitle?'<div class="subtle">'+esc(x.sourceTitle)+'</div>':"")+'</td><td><input class="target" aria-label="Destination URL" value="'+esc(x.target||"")+'" placeholder="Choose destination">'+statusTag(x.target)+'<div class="details">'+(x.reason?'<div class="subtle">'+esc(x.reason)+'</div>':"")+(x.fallback&&x.review==="pending"?'<div class="issues">Section fallback: '+esc(x.fallback)+'</div>':"")+(x.aiError?'<div class="issues error">AI: '+esc(x.aiError)+'</div>':"")+x.errors.map(e=>'<div class="issues error">'+esc(e)+'</div>').join("")+x.warnings.map(e=>'<div class="issues">'+esc(e)+'</div>').join("")+'</div></td><td><span class="tag '+cls+'">'+label+'</span><div class="subtle">'+esc(x.match||"")+(x.confidence!=null?" · "+Math.round(x.confidence*100)+"% similarity":"")+'</div></td><td><select class="rtype" aria-label="Redirect type">'+["301","302","307","308"].map(v=>'<option '+(x.type===v?"selected":"")+'>'+v+'</option>').join("")+'</select></td><td><div class="row"><button class="tiny" data-act="choose">Choose</button><button class="tiny" data-act="approve">'+(x.review==="approved"?"Unapprove":"Approve")+'</button><button class="tiny" data-act="no">'+((x.review==="no"||x.review==="retired")?"Reopen":"No redirect")+'</button>'+(x.fallback&&x.review==='pending'?'<button class="tiny" data-act="fallback">Use fallback</button>':"")+(x.chainFinal||x.liveFinal?'<button class="tiny" data-act="final">Use final URL</button>':"")+'</div></td></tr>'}).join(""):'<tr><td colspan="6" class="empty">No mappings to display. Import URL inventories or change the filters.</td></tr>';
  $("pagination").textContent=f.length?((page*size+1)+"–"+Math.min(f.length,(page+1)*size)+" of "+f.length+" rows"):"0 rows";$("prev").disabled=page===0;$("next").disabled=(page+1)*size>=f.length;$("selectAll").checked=visible.length>0&&visible.every(x=>selected.has(x.id));$("selectAll").indeterminate=visible.some(x=>selected.has(x.id))&&!$("selectAll").checked;
- $("bulk").hidden=selected.size===0;$("selCount").textContent=selected.size+" selected";$("undo").disabled=!undo||busy;
+ $("bulk").hidden=selected.size===0;const outside=selected.size-f.filter(x=>selected.has(x.id)).length;$("selCount").textContent=selected.size+" selected"+(outside?" · "+outside+" outside current filters":"");$("undo").disabled=!undo||busy;
  $("exportInfo").textContent=ready+" approved, valid redirects and "+r.filter(retiredReady).length+" explicit 410 responses ready. "+(r.length-ready-r.filter(retiredReady).length)+" rows excluded from deployment exports. Unchecked approved targets may still be exported; check live destinations before launch.";
  $("apCode").textContent=apacheRules();$("ngCode").textContent=nginxRules();
 }
 function download(name,content,type="text/plain"){let u=URL.createObjectURL(new Blob([content],{type}));let a=document.createElement("a");a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 function statusText(url){let s=getStatus(url);return s?(s.hops||[]).map(h=>h.status).join(" → ")+(s.error?" | "+s.error:""):""}
 function api(path,body,signal){return fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal}).then(async r=>{let d=await r.json();if(!r.ok)throw Error(d.error||"HTTP "+r.status);return d})}
-function lock(on){busy=on;stopped=false;$("cancel").hidden=!on;$("progress").hidden=!on;for(const id of ["match","ai","check","reset","restore","oldFile","newFile","oldFetch","newFetch","example","undo","approveStrong","bulkApprove","bulkNo","bulkTarget","bulkClear","bulkDelete","bulkRetire","bulkFallback","bulkAI","selectFiltered","useLive","crawl","csv","deployCsv","apache","nginx","backup"])$(id).disabled=on;if(!on)render()}
+function lock(on){busy=on;stopped=false;$("cancel").hidden=!on;$("progress").hidden=!on;for(const id of ["match","ai","check","reset","restore","oldFile","newFile","oldFetch","newFetch","oldText","newText","oldBase","newBase","oldSitemap","newSitemap","provider","model","key","deepAI","crawlSide","crawlMode","crawlEngine","crawlLimit","fireKey","example","undo","approveStrong","bulkApprove","bulkNo","bulkTarget","bulkClear","bulkDelete","bulkRetire","bulkFallback","bulkAI","selectFiltered","useLive","lastMatchReport","lastAIReport","deselect","crawl","csv","deployCsv","apache","nginx","backup"])$(id).disabled=on;$("crawlSeed").disabled=on||$("crawlMode").value!=="discover";if(!on)render()}
 function progress(n,total){$("progress").max=Math.max(1,total);$("progress").value=n}
 function applyTarget(r,value){r.target=value.trim();r.review="pending";r.confidence=null;r.match="Manual";r.reason="Manually selected";r.ambiguous=false;r.liveFinal=null;r.aiDecision=null;r.aiError=null}
 function normalizeTarget(r,value){if(!value.trim()){applyTarget(r,"");return}try{applyTarget(r,urlParse(value,state.newBase).url)}catch(e){applyTarget(r,value)}}
@@ -45,44 +92,80 @@ $("match").onclick=async()=>{if(busy)return;capture();try{let old=parseInventory
  if(old.records.length>50000||nw.records.length>50000)throw Error("Import up to 50,000 URLs per inventory.");
  if(old.records.some(x=>x.absolute)!==nw.records.some(x=>x.absolute))throw Error("One inventory uses full URLs and the other relative paths. Set the respective base URL.");
  if([...old.records,...nw.records].some(x=>x.absolute)!==[...old.records,...nw.records].every(x=>x.absolute))throw Error("Mixed full and relative URLs: provide both base URLs.");
- old.records=old.records.map(withMeta);nw.records=nw.records.map(withMeta);snapshot();lock(true);let rank=matcher(nw.records),prior=new Map(state.rows.map(r=>[r.source,r])),targetKeys=new Set(nw.records.map(x=>x.key)),targetUrls=new Set(nw.records.map(x=>x.url)),rows=[];
+ old.records=old.records.map(withMeta);nw.records=nw.records.map(withMeta);lock(true);workActivity("Generating mapping suggestions",old.records.length,"Preparing the destination inventory…");await new Promise(x=>setTimeout(x,0));let rank=matcher(nw.records),prior=new Map(state.rows.map(r=>[r.source,r])),targetKeys=new Set(nw.records.map(x=>x.key)),targetUrls=new Set(nw.records.map(x=>x.url)),rows=[];
  for(let i=0;i<old.records.length;i++){if(stopped)throw Error("Matching cancelled; previous project retained");let s=old.records[i],p=prior.get(s.url),r={id:p?.id||id(),source:s.url,sourceTitle:s.title,sourceH1:s.h1,sourceExcerpt:s.excerpt||"",type:"301",target:"",review:"pending",match:"Local",confidence:null,reason:"No sufficiently relevant candidate",candidates:[],fallback:fallbackFor(s,nw.records),aiDecision:null,aiError:null};if(p&&!(p.review==="no"&&p.match==="Exact"&&!targetKeys.has(s.key))&&(p.review!=="pending"||p.match==="Manual"||p.match==="AI")){r={...r,...p,sourceTitle:s.title,sourceH1:s.h1,sourceExcerpt:s.excerpt||"",fallback:fallbackFor(s,nw.records),candidates:rank(s)};if(r.target&&!targetUrls.has(r.target)&&r.review==="approved"){r.review="pending";r.reason="Previously approved destination is absent from new inventory; re-review"}}else if(targetKeys.has(s.key)){r.review="no";r.target=s.url;r.match="Exact";r.reason="Identical request exists in target inventory"}else{r.candidates=rank(s);let [a,b]=r.candidates;if(a&&a.score>=.42){r.target=a.url;r.confidence=a.score;r.reason=a.reason;r.ambiguous=!!b&&a.score-b.score<.08&&!(a.reason==="Exact path and query"&&b.reason!=="Exact path and query")}else if(a){r.reason="Low similarity; search all destinations or consider retirement"}}
- rows.push(r);if(i%100===0){progress(i,old.records.length);await new Promise(x=>setTimeout(x,0))}}
- state.rows=rows;state.targets=nw.records;selected.clear();page=0;let invalid=[...old.errors.map(x=>"Old: "+x),...nw.errors.map(x=>"New: "+x)];state.importIssues=invalid;$("importReport").hidden=!invalid.length;notify("Generated "+rows.length+" rows; "+(old.duplicates+nw.duplicates)+" duplicate inventory entries skipped."+ (invalid.length?"\n"+invalid.length+" invalid entries:\n"+invalid.slice(0,30).join("\n")+(invalid.length>30?"\nDownload import issues for the full list.":""):""));$("oldCount").textContent=old.records.length+" valid URLs";$("newCount").textContent=nw.records.length+" valid URLs";save()
- }catch(e){notify(e.message,true)}finally{lock(false)}};
-$("cancel").onclick=()=>{stopped=true;controller?.abort();if(!$("aiActivity").hidden){$("aiActivityTitle").textContent="Stopping AI review…";$("aiActivityStop").disabled=true}notify("Stopping operation…")};
+ rows.push(r);if(i%50===0||i===old.records.length-1){workProgress(i+1,old.records.length,"Comparing sources against the destination inventory");await new Promise(x=>setTimeout(x,0))}}
+ if(stopped)throw Error("Matching cancelled; previous project retained");
+ snapshot();state.rows=rows;state.targets=nw.records;selected.clear();page=0;
+ let invalid=[...old.errors.map(x=>"Old: "+x),...nw.errors.map(x=>"New: "+x)];state.importIssues=invalid;
+ $("oldCount").textContent=old.records.length+" valid URLs";$("newCount").textContent=nw.records.length+" valid URLs";validate();save();
+ const pending=rows.filter(r=>r.review==="pending"),direct=pending.filter(r=>r.target).length,fallback=pending.filter(r=>!r.target&&r.fallback).length;
+ const report={title:"Mapping suggestions generated",message:"Results at the time of generation: both inventories were compared using URL similarity and available page metadata. Suggestions still require approval.",metrics:[["Sources processed",rows.length],["Destination inventory",nw.records.length],["Direct suggestions",direct],["Section fallbacks",fallback],["No candidate",pending.length-direct-fallback],["Ready redirects",rows.filter(eligible).length]],details:[["Pending manual review",pending.length],["No redirect / unchanged",rows.filter(r=>r.review==="no").length],["Explicit 410 decisions",rows.filter(retiredReady).length],["Approved or retired but blocked",rows.filter(r=>["approved","retired"].includes(r.review)&&!deployable(r)).length],["Previously approved; destination missing",rows.filter(r=>prior.get(r.source)?.review==="approved"&&r.review==="pending").length],["Duplicate inventory entries skipped",old.duplicates+nw.duplicates],["Invalid inventory entries",invalid.length]],next:"Next: review direct suggestions first, then use AI review or manual decisions for unresolved URLs. "+(invalid.length?"Download import issues to inspect invalid entries.":""),actionLabel:"Review pending mappings",action:reviewPending};
+ lastMatchReport=report;$("lastMatchReport").hidden=false;closeWork();lock(false);notify("Generated "+rows.length+" mappings. "+pending.length+" need review.");showResult(report);
+ }catch(e){closeWork();if(busy)lock(false);notify(e.message,true,true)}finally{closeWork();if(busy)lock(false)}};
+$("cancel").onclick=()=>{stopped=true;controller?.abort();if(!$("aiActivity").hidden){$("aiActivityTitle").textContent="Stopping operation…";$("aiActivityStop").disabled=true}notify("Stopping operation…")};
 $("rows").addEventListener("change",e=>{if(busy){render();return}let r=state.rows.find(x=>x.id===e.target.closest("tr")?.dataset.id);if(!r)return;if(e.target.classList.contains("pick")){if(e.target.checked)selected.add(r.id);else selected.delete(r.id);render();return}snapshot();if(e.target.classList.contains("target"))normalizeTarget(r,e.target.value);if(e.target.classList.contains("rtype")){r.type=e.target.value;r.review="pending"}changed()});
-$("rows").addEventListener("click",e=>{if(busy)return;let b=e.target.closest("button[data-act]");if(!b)return;let r=state.rows.find(x=>x.id===b.closest("tr").dataset.id);if(!r)return;let a=b.dataset.act;if(a==="choose"){openChoices(r);return}snapshot();if(a==="approve"){if(r.review==="approved")r.review="pending";else if(r.review==="no"||r.review==="retired"){notify("Reopen the row before approving.",true);return}else if(r.errors.length){notify("Resolve blocking issues before approving.",true);return}else r.review="approved"}else if(a==="no"){r.review=(r.review==="no"||r.review==="retired")?"pending":"no"}else if(a==="fallback"){normalizeTarget(r,r.fallback);r.reason="Section fallback selected; verify relevance"}else if(a==="final")normalizeTarget(r,r.chainFinal||r.liveFinal);changed()});
+$("rows").addEventListener("click",e=>{if(busy)return;let b=e.target.closest("button[data-act]");if(!b)return;let r=state.rows.find(x=>x.id===b.closest("tr").dataset.id);if(!r)return;let a=b.dataset.act;if(a==="choose"){openChoices(r);return}snapshot();if(a==="approve"){if(r.review==="approved")r.review="pending";else if(r.review==="no"||r.review==="retired"){notify("Reopen the row before approving.",true);return}else if(r.errors.length){notify("Resolve blocking issues before approving.",true);return}else r.review="approved"}else if(a==="no"){r.review=(r.review==="no"||r.review==="retired")?"pending":"no"}else if(a==="fallback"){normalizeTarget(r,r.fallback);r.reason="Section fallback selected; verify relevance"}else if(a==="final")normalizeTarget(r,r.chainFinal||r.liveFinal);changed();notify(a==="approve"?(r.review==="approved"?"Mapping approved.":"Approval removed; mapping needs review."):a==="no"?(r.review==="no"?"Marked as no redirect.":"Decision reopened for review."):"Destination updated. Review before approving.")});
 function openChoices(r){choiceId=r.id;$("choiceSource").textContent=r.source;$("candidateSearch").value="";showChoices();$("choices").showModal()}
 function showChoices(){let r=state.rows.find(x=>x.id===choiceId);if(!r)return;let q=$("candidateSearch").value.toLowerCase();let list=q?state.targets.filter(t=>(t.url+" "+t.title+" "+t.h1).toLowerCase().includes(q)).slice(0,100).map(t=>({url:t.url,reason:t.title})):r.candidates||[];if(!list.length&&!q)list=state.targets.slice(0,30).map(t=>({url:t.url,reason:t.title}));$("candidateList").innerHTML=list.map(c=>'<div class="candidate"><div><div class="url">'+esc(c.url)+'</div><div class="subtle">'+esc(c.reason||"")+(c.score!=null?" · "+Math.round(c.score*100)+"% similarity":"")+'</div></div><button class="tiny" data-url="'+esc(c.url)+'">Use</button></div>').join("")||'<p class="subtle">No destinations found.</p>'}
-$("candidateSearch").oninput=showChoices;$("closeChoices").onclick=()=>$("choices").close();$("candidateList").onclick=e=>{let b=e.target.closest("button[data-url]");if(!b)return;let r=state.rows.find(x=>x.id===choiceId);if(!r)return;snapshot();normalizeTarget(r,b.dataset.url);$("choices").close();changed()};
-$("selectAll").onchange=()=>{if(busy)return;for(const r of visible){if($("selectAll").checked)selected.add(r.id);else selected.delete(r.id)}render()};$("deselect").onclick=()=>{selected.clear();render()};
-function bulk(fn){if(busy)return;snapshot();for(const r of state.rows)if(selected.has(r.id))fn(r);changed()}
-$("bulkApprove").onclick=()=>bulk(r=>{if(r.review==="pending"&&!r.errors.length)r.review="approved"});$("bulkNo").onclick=()=>{if(confirm("Mark "+selected.size+" sources as intentionally requiring no redirect? They will not be in deployment exports."))bulk(r=>{r.review="no";r.reason="Explicitly left without a redirect"})};
-$("bulkRetire").onclick=()=>{if(confirm("Explicitly return HTTP 410 for "+selected.size+" retired sources? Use only for removed URLs with no appropriate replacement."))bulk(r=>{r.review="retired";r.target="";r.reason="Explicitly retired; HTTP 410";r.aiError=null})};
-$("bulkFallback").onclick=()=>{let count=state.rows.filter(r=>selected.has(r.id)&&r.fallback&&r.review==="pending").length;if(!count)return notify("No selected pending rows have a fallback suggestion.");if(confirm("Set section fallback for "+count+" selected rows? This is not an equivalent-page match. Review and approve separately."))bulk(r=>{if(r.fallback&&r.review==="pending"){normalizeTarget(r,r.fallback);r.reason="Section fallback selected; verify relevance"}})};
-$("bulkClear").onclick=()=>bulk(r=>applyTarget(r,""));$("bulkTarget").onclick=()=>{let v=prompt("Set destination for selected rows (relative path or full URL)");if(v!==null)bulk(r=>normalizeTarget(r,v))};$("bulkDelete").onclick=()=>{if(!confirm("Remove selected source rows?"))return;snapshot();state.rows=state.rows.filter(r=>!selected.has(r.id));selected.clear();changed()};
-$("approveStrong").onclick=()=>{let list=filtered().filter(strongMatch);if(!list.length)return notify("No unambiguous exact-path or exact-slug local suggestions meet this threshold.");if(confirm("Approve "+list.length+" unambiguous exact-path or exact-slug suggestions? Verify destination relevance before deployment.")){snapshot();list.forEach(r=>r.review="approved");changed()}};
-$("undo").onclick=()=>{if(!undo)return;state=JSON.parse(undo);clearAIReport();undo=null;selected.clear();hydrate();save()};
+$("candidateSearch").oninput=showChoices;$("closeChoices").onclick=()=>$("choices").close();$("candidateList").onclick=e=>{let b=e.target.closest("button[data-url]");if(!b)return;let r=state.rows.find(x=>x.id===choiceId);if(!r)return;snapshot();normalizeTarget(r,b.dataset.url);$("choices").close();changed();notify("Destination updated. Review before approving.")};
+$("selectAll").onchange=()=>{if(busy)return;for(const r of visible){if($("selectAll").checked)selected.add(r.id);else selected.delete(r.id)}render();notify(selected.size+" rows selected across all pages.")};
+$("deselect").onclick=()=>{if(busy)return;const count=selected.size;selected.clear();render();notify(count?"Deselected "+count+" rows.":"No rows were selected.")};
+function selection(){return state.rows.filter(r=>selected.has(r.id))}
+function requireSelection(){if(busy)return null;const rows=selection();if(!rows.length){notify("Select one or more rows first, or click Select all filtered.",true);return null}return rows}
+function applyBulk(rows,applicable,fn,verb,why){
+ const list=rows.filter(applicable);
+ if(!list.length){notify(why||"No selected rows are eligible for this action.",true);return 0}
+ snapshot();for(const r of list)fn(r);changed();notify(verb+" "+list.length+" of "+rows.length+" selected rows."+(list.length<rows.length?" "+(rows.length-list.length)+" skipped. "+(why||""):""));return list.length;
+}
+$("bulkApprove").onclick=()=>{const rows=requireSelection();if(rows)applyBulk(rows,r=>r.review==="pending"&&!r.errors.length,r=>r.review="approved","Approved","Already reviewed or blocked rows were skipped. Resolve errors or reopen a decision first.")};
+$("bulkNo").onclick=async()=>{const rows=requireSelection();if(!rows)return;if(!rows.some(r=>r.review!=="no"))return notify("All selected rows already require no redirect.");
+ if(await ask("Leave without a redirect","Mark "+rows.length+" selected sources as intentionally requiring no redirect? They will not be included in deployment exports.",{label:"Leave no redirect"}))applyBulk(rows,r=>r.review!=="no",r=>{r.review="no";r.reason="Explicitly left without a redirect"},"Marked as no redirect")};
+$("bulkRetire").onclick=async()=>{const rows=requireSelection();if(!rows)return;if(!rows.some(r=>r.review!=="retired"))return notify("All selected rows are already retired.");
+ if(await ask("Retire selected URLs","Return HTTP 410 for "+rows.length+" selected sources? Use only for removed URLs with no appropriate replacement.",{label:"Retire (410)",danger:true}))applyBulk(rows,r=>r.review!=="retired",r=>{r.review="retired";r.target="";r.reason="Explicitly retired; HTTP 410";r.aiError=null},"Retired")};
+$("bulkFallback").onclick=async()=>{const rows=requireSelection();if(!rows)return;const eligibleRows=r=>r.fallback&&r.review==="pending"&&r.target!==r.fallback,count=rows.filter(eligibleRows).length;
+ if(!count)return notify("No selected pending rows have an unapplied fallback suggestion. Filter by Section fallback suggested first.",true);
+ if(await ask("Apply section fallbacks","Set a section fallback for "+count+" selected pending rows? A section fallback is not an equivalent-page match. Review and approve it separately.",{label:"Apply fallbacks"}))applyBulk(rows,eligibleRows,r=>{normalizeTarget(r,r.fallback);r.reason="Section fallback selected; verify relevance"},"Applied fallbacks to","Only pending rows with a fallback were eligible.")};
+$("bulkClear").onclick=async()=>{const rows=requireSelection();if(!rows)return;const count=rows.filter(r=>r.target&&r.review!=="retired"&&r.review!=="no").length;if(!count)return notify("No selected redirect destinations to clear. Explicit retirement/no-redirect decisions are unchanged.",true);
+ if(await ask("Clear destinations","Clear "+count+" assigned destinations and return those rows to pending review? Explicit no-redirect and retired decisions are unchanged.",{label:"Clear destinations"}))applyBulk(rows,r=>r.target&&r.review!=="retired"&&r.review!=="no",r=>applyTarget(r,""),"Cleared destinations for")};
+$("bulkTarget").onclick=async()=>{const rows=requireSelection();if(!rows)return;const value=await ask("Set destination","Assign one destination to "+rows.length+" selected rows. They will require manual approval again.",{label:"Set destination",input:true});if(value===null)return;
+ let url;try{url=urlParse(value,state.newBase).url}catch(e){return notify("Invalid destination. "+e.message,true)}
+ applyBulk(rows,r=>r.target!==url||r.review==="retired"||r.review==="no",r=>normalizeTarget(r,url),"Set destination for","Identical destinations were left unchanged.")};
+$("bulkDelete").onclick=async()=>{const rows=requireSelection();if(!rows)return;if(!await ask("Remove selected rows","Remove "+rows.length+" selected source rows from the mapping table? This can be undone once. The imported source inventory is not changed.",{label:"Remove rows",danger:true}))return;
+ snapshot();const ids=new Set(rows.map(r=>r.id));state.rows=state.rows.filter(r=>!ids.has(r.id));selected.clear();changed();notify("Removed "+rows.length+" mapping rows. Undo last change restores them.")};
+$("approveStrong").onclick=async()=>{if(busy)return;validate();let list=filtered().filter(strongMatch);if(!list.length)return notify("No unambiguous exact-path or exact-slug local suggestions meet the threshold in the current filters. Try changing the filters or review manually.",true);
+ if(await ask("Approve high-confidence suggestions","Approve "+list.length+" unambiguous exact-path or exact-slug suggestions in the current filters? Verify destination relevance before deployment.",{label:"Approve suggestions"})){snapshot();list.forEach(r=>r.review="approved");changed();notify("Approved "+list.length+" high-confidence suggestions.")}};
+$("undo").onclick=()=>{if(busy)return;if(!undo)return notify("There is no change to undo.",true);state=JSON.parse(undo);clearAIReport();clearMatchReport();undo=null;selected.clear();hydrate();save();notify("Restored the project before the last change.")};
 $("search").oninput=()=>{page=0;render()};$("filter").onchange=$("pageSize").onchange=$("matchFilter").onchange=$("groupFilter").onchange=$("sort").onchange=()=>{page=0;render()};
-$("stats").onclick=e=>{let b=e.target.closest("button[data-filter]");if(b){$("filter").value=b.dataset.filter;$("groupFilter").value="all";$("matchFilter").value="all";$("search").value="";page=0;render()}};$("sortReview").onclick=()=>{$("sort").value=$("sort").value==="review"?"reviewReverse":"review";page=0;render()};$("sortSimilarity").onclick=()=>{$("sort").value=$("sort").value==="scoreDesc"?"scoreAsc":"scoreDesc";page=0;render()};$("groupSummary").onclick=e=>{let b=e.target.closest("button[data-group]");if(b){$("groupFilter").value=b.dataset.group;$("filter").value="pending";page=0;render()}};$("selectFiltered").onclick=()=>{for(const r of filtered())selected.add(r.id);render();notify("Selected "+selected.size+" rows across all pages.")};
+$("stats").onclick=e=>{let b=e.target.closest("button[data-filter]");if(b){$("filter").value=b.dataset.filter;$("groupFilter").value="all";$("matchFilter").value="all";$("search").value="";page=0;render()}};$("sortReview").onclick=()=>{$("sort").value=$("sort").value==="review"?"reviewReverse":"review";page=0;render()};$("sortSimilarity").onclick=()=>{$("sort").value=$("sort").value==="scoreDesc"?"scoreAsc":"scoreDesc";page=0;render()};$("groupSummary").onclick=e=>{let b=e.target.closest("button[data-group]");if(b){$("groupFilter").value=b.dataset.group;$("filter").value="pending";page=0;render()}};$("selectFiltered").onclick=()=>{if(busy)return;const list=filtered();if(!list.length)return notify("No mappings match the current filters. Change the filters and try again.",true);for(const r of list)selected.add(r.id);render();notify("Selected "+selected.size+" rows across all pages.")};
 $("prev").onclick=()=>{page--;render()};$("next").onclick=()=>{page++;render()};
-$("check").onclick=async()=>{if(!isServer)return notify("Open the local app with the launcher to enable live checks.",true);let urls=[...new Set(state.rows.filter(r=>!selected.size||selected.has(r.id)).flatMap(r=>[r.source,r.target]).filter(u=>/^https?:\/\//.test(u)))];if(!urls.length)return notify("No full HTTP(S) URLs to check.");snapshot();lock(true);let done=0,checkError="";try{for(let i=0;i<urls.length&&!stopped;i+=8){controller=new AbortController();let data=await api("check",{urls:urls.slice(i,i+8)},controller.signal);for(const result of data.results)state.checks[result.url]=result;done+=data.results.length;progress(done,urls.length);notify("HTTP checks: "+done+" / "+urls.length);save()}}catch(e){if(!stopped)checkError=e.message}finally{controller=null;notify("HTTP checks completed for "+done+" / "+urls.length+" URLs. "+(stopped?"Stopped; completed results preserved.":checkError?"Error: "+checkError:""),!!checkError);save();lock(false)}};
-$("useLive").onclick=()=>{
+$("check").onclick=async()=>{
+ if(busy)return;if(!isServer)return notify("Open the local app with the launcher to enable live checks.",true);
+ let urls=[...new Set(state.rows.filter(r=>!selected.size||selected.has(r.id)).flatMap(r=>[r.source,r.target]).filter(u=>/^https?:\/\//.test(u)))];
+ if(!urls.length)return notify("No full HTTP(S) URLs to check. Generate mappings or select rows with absolute URLs first.",true);
+ snapshot();lock(true);workActivity("Checking HTTP statuses",urls.length,"Checking live URLs…");let done=0,checked=0,redirected=0,failed=0,checkError="";
+ try{for(let i=0;i<urls.length&&!stopped;i+=8){controller=new AbortController();let data=await api("check",{urls:urls.slice(i,i+8)},controller.signal);if(stopped)break;for(const result of data.results){state.checks[result.url]=result;done++;if(result.error||result.loop||!(result.finalStatus>=200&&result.finalStatus<300))failed++;else if(result.hops?.length>1)redirected++;else checked++}workProgress(done,urls.length,checked+" OK · "+redirected+" redirected · "+failed+" failed");save()}}catch(e){if(!stopped)checkError=e.message}
+ finally{const wasStopped=stopped;controller=null;closeWork();save();lock(false);
+ const title=wasStopped?"HTTP checks stopped":checkError?"HTTP checks incomplete":"HTTP check summary";
+ notify(title+": "+done+" of "+urls.length+" URLs checked.",!!checkError);
+ showResult({title,message:checkError||"Completed live status results have been saved and mappings revalidated.",metrics:[["URLs checked",done],["Direct 2xx",checked],["Redirected to 2xx",redirected],["Failures / non-2xx",failed]],details:[["Not checked",Math.max(0,urls.length-done)]],next:"Review blocked mappings and use verified destinations only when they are relevant. HTTP status alone does not establish equivalence.",actionLabel:"Review pending mappings",action:reviewPending});
+ }
+};
+$("useLive").onclick=async()=>{
  if(busy)return;const targets=new Set(state.targets.map(t=>t.url));let list=(selected.size?state.rows.filter(r=>selected.has(r.id)):filtered()).filter(r=>{
   if(r.review!=="pending")return false;let st=getStatus(r.source);
-  if(!st||st.error||!st.hops||st.hops.length<2||st.finalStatus<200||st.finalStatus>=300||!targets.has(st.finalUrl))return false;
+  if(!st||st.error||!st.hops||st.hops.length<2||st.finalStatus<200||st.finalStatus>=300||!targets.has(st.finalUrl)||r.target===st.finalUrl&&r.match==="Manual")return false;
   try{return urlParse(st.finalUrl).path!=="/"||urlParse(r.source).path==="/"}catch{return false}
  });
- if(!list.length)return notify("No checked sources redirect to a known live destination in the target inventory.");
- if(confirm("Use the verified final URL for "+list.length+" selected or filtered pending sources? This proposes the current live behavior, not automatic approval.")){snapshot();for(const r of list){normalizeTarget(r,getStatus(r.source).finalUrl);r.match="Manual";r.reason="Verified live source redirect to an inventory destination; review relevance"}changed()}
+ if(!list.length)return notify("No checked sources redirect to a known destination in the target inventory. Run Check HTTP statuses first, then try again.",true);
+ if(await ask("Use verified destinations","Use the verified final URL for "+list.length+" selected or filtered pending sources? This proposes live redirect behavior, not automatic approval.",{label:"Use destinations"})){snapshot();for(const r of list){normalizeTarget(r,getStatus(r.source).finalUrl);r.match="Manual";r.reason="Verified live source redirect to an inventory destination; review relevance"}changed();notify("Assigned "+list.length+" verified destinations. Review and approve them separately.")}
 };
 let lastAIReport=null;
 function showAIActivity(active,total=0){
  for(const [button,spinner,label,original] of [["ai","aiSpinner","aiLabel","Review pending / selected"],["bulkAI","bulkAISpinner","bulkAILabel","AI review selected"]]){
   $(spinner).hidden=!active;$(label).textContent=active?"Reviewing…":original;$(button).setAttribute("aria-busy",String(active));
  }
- $("aiActivity").hidden=!active;$("aiActivityStop").disabled=false;$("lastAIReport").disabled=active;
+ $("aiActivity").hidden=!active;$("aiActivityStop").disabled=false;$("aiActivityStop").textContent="Stop review";$("lastAIReport").disabled=active;
  if(active){$("aiActivityTitle").textContent="AI review in progress";$("aiActivityProgress").max=Math.max(1,total);$("aiActivityProgress").value=0;$("aiActivityStatus").textContent="Preparing "+total+" sources…";$("aiActivityCounts").textContent="0 of "+total+" processed";progress(0,total)}
 }
 function updateAIActivity(report,message){
@@ -105,9 +188,9 @@ async function runAI(selectedOnly=false){
  const key=$("key").value.trim(),model=$("model").value.trim(),provider=$("provider").value,deep=$("deepAI").checked;
  if(!key||!model){$("key").closest("details").open=true;return notify("Enter a provider API key and exact model ID.",true)}
  let pending=(selectedOnly||selected.size?state.rows.filter(r=>selected.has(r.id)):filtered()).filter(r=>r.review==="pending");
- if(!pending.length)return notify("No pending rows in this selection.");
+ if(!pending.length)return notify("No pending rows in this selection. Select pending mappings or change the review filter.",true);
  if(!state.targets.length)return notify("Import the target inventory first.",true);
- if(!confirm("Review "+pending.length+" pending sources using "+provider+"? "+(deep?"Broad catalog may send more data. ":"")+"Provider charges may apply. Approved or retired decisions remain untouched."))return;
+ if(!await ask("AI review","Review "+pending.length+" pending sources using "+provider+"? "+(deep?"Broad catalog may send more data. ":"")+"Provider charges may apply. Approved or retired decisions remain untouched.",{label:"Start AI review"}))return;
  snapshot();lock(true);
  const report={total:pending.length,reviewed:0,retry:0,equivalent:0,fallback:0,retired:0,uncertain:0,attempted:0,skipped:0};
  let stopReason="";
@@ -168,20 +251,25 @@ async function runAI(selectedOnly=false){
 
 }
 $("ai").onclick=()=>runAI(false);$("bulkAI").onclick=()=>runAI(true);
-$("crawlEngine").onchange=()=>{$("fireKey").hidden=$("crawlEngine").value!=="firecrawl"};
-$("crawlMode").onchange=()=>{$("crawlSeed").disabled=$("crawlMode").value!=="discover"};$("crawlSeed").disabled=true;
+function syncCrawlHelp(){
+ const fire=$("crawlEngine").value==="firecrawl",discover=$("crawlMode").value==="discover";
+ $("fireKey").hidden=!fire;$("fireKeyField").hidden=!fire;$("crawlSeed").disabled=!discover;$("crawlSeedField").hidden=!discover;
+ $("crawlEngineHelp").textContent=fire?"Uses Firecrawl's per-page scraping service to render JavaScript; your own API key and credits are required.":"Runs on your Mac. No API key or credits required; does not render JavaScript.";
+ $("crawlModeHelp").textContent=discover?"Start from a page, follow same-host links, and merge discovered URLs into this inventory.":"Visit URLs already in the selected inventory; keep your list intact.";
+}
+$("crawlEngine").onchange=$("crawlMode").onchange=syncCrawlHelp;syncCrawlHelp();
 $("crawl").onclick=async()=>{
  if(busy)return;if(!isServer)return notify("Start the local launcher to crawl.",true);
- capture();const side=$("crawlSide").value,mode=$("crawlMode").value,engine=$("crawlEngine").value,key=$("fireKey").value.trim(),limit=Math.max(1,Math.min(1000,Number($("crawlLimit").value)||300));
+ capture();const side=$("crawlSide").value,mode=$("crawlMode").value,engine=$("crawlEngine").value,key=engine==="firecrawl"?$("fireKey").value.trim():"",limit=Math.max(1,Math.min(1000,Number($("crawlLimit").value)||300));
  if(engine==="firecrawl"&&!key)return notify("Enter your Firecrawl API key.",true);
- let queue=[],seen=new Set(),discovered=[],origin="",count=0,failed=0,errors=[],enriched=0;
+ let queue=[],seen=new Set(),discovered=[],origin="",count=0,failed=0,errors=[],enriched=0,newlyAdded=0,total=0;
  try{if(mode==="discover"){let seed=urlParse($("crawlSeed").value);if(!seed.absolute)throw Error("Enter a full seed URL");origin=seed.host;queue=[seed.url]}
  else {let inventory=parseInventory(state[side+"Text"],state[side+"Base"],side==="old");queue=inventory.records.filter(t=>t.absolute).map(t=>t.url).slice(0,limit);if(!queue.length)throw Error("Import full HTTP(S) URLs first.")}
- if(engine==="firecrawl"&&!confirm("Firecrawl may incur paid scrape requests for up to "+Math.min(limit,mode==="discover"?limit:queue.length)+" pages. Continue?"))return;
- if(mode==="discover"&&!confirm("Discover pages on "+origin+" up to "+limit+" URLs? Successful discovered URLs will be merged with the selected inventory."))return;
- snapshot();lock(true);state.meta=state.meta||{};let queued=new Set(queue);
+ total=mode==="discover"?limit:queue.length;
+ if((engine==="firecrawl"||mode==="discover")&&!await ask(engine==="firecrawl"?"Start Firecrawl":"Discover site links",(engine==="firecrawl"?"Firecrawl may use your API credits for up to "+total+" per-page scrape requests. ":"")+(mode==="discover"?"Follow links on "+origin+" and merge discovered URLs into the selected inventory.":"Enrich the selected imported inventory."),{label:"Start crawl"}))return;
+ snapshot();lock(true);workActivity("Crawling "+side+" inventory",total,"Reading page content…");state.meta=state.meta||{};let queued=new Set(queue);
  while(queue.length&&count<limit&&!stopped){let batch=queue.splice(0,Math.min(4,limit-count));controller=new AbortController();
- let response;try{response=await api("crawl-pages",{urls:batch,engine,key},controller.signal)}catch(e){if(stopped)break;errors.push(e.message);failed+=batch.length;count+=batch.length;continue}
+ let response;try{response=await api("crawl-pages",{urls:batch,engine,key},controller.signal)}catch(e){if(stopped)break;errors.push(e.message);failed+=batch.length;count+=batch.length;workProgress(count,total,"Some pages failed; continuing…");continue}
  for(const result of response.pages||[]){count++;seen.add(result.url);
    if(result.status)state.checks[result.url]=result.status;
    if(result.error){failed++;errors.push(result.url+": "+result.error);continue}
@@ -193,13 +281,16 @@ $("crawl").onclick=async()=>{
       for(const link of links||[]){try{let p=urlParse(link);if(!p.absolute||p.host!==origin||p.query||p.fragment||/\.(?:pdf|jpe?g|png|gif|webp|svg|css|js|zip|mp4|mp3|xml|ico)$/i.test(p.path)||queued.has(p.url)||queued.size>=limit*3)continue;queue.push(p.url);queued.add(p.url)}catch{}}
    }
  }
- progress(count,mode==="discover"?limit:Math.min(limit,count+queue.length));save();notify("Crawled "+count+" pages · "+enriched+" enriched · "+failed+" failed");await new Promise(x=>setTimeout(x,0))
+ workProgress(count,total,enriched+" enriched · "+failed+" failed");save();await new Promise(x=>setTimeout(x,0))
  }
- if(mode==="discover"&&discovered.length){let previous=parseInventory(state[side+"Text"],state[side+"Base"],side==="old").records;let urls=new Map(previous.map(p=>[p.url,p]));for(const u of discovered)if(!urls.has(u))urls.set(u,{url:u});let data=[["URL","Title 1","H1-1"],...[...urls.values()].map(p=>[p.url,p.title||state.meta[p.url]?.title||"",p.h1||state.meta[p.url]?.h1||""])];$(side+"Text").value=csvText(data).replace(/^\uFEFF/,"")}
- state.crawlErrors=errors;save();notify("Crawl completed: "+count+" attempted, "+enriched+" enriched, "+failed+" failed. "+(mode==="discover"?discovered.length+" discoveries merged. ":"")+"Re-generate suggestions to use enriched context. "+(errors.length?"\n"+errors.slice(0,8).join("\n"):""),!!failed);
- }catch(e){notify(e.message,true)}finally{controller=null;lock(false)}
+ if(mode==="discover"&&discovered.length){let previous=parseInventory(state[side+"Text"],state[side+"Base"],side==="old").records;let urls=new Map(previous.map(p=>[p.url,p]));for(const u of discovered)if(!urls.has(u)){urls.set(u,{url:u});newlyAdded++}let data=[["URL","Title 1","H1-1"],...[...urls.values()].map(p=>[p.url,p.title||state.meta[p.url]?.title||"",p.h1||state.meta[p.url]?.h1||""])];$(side+"Text").value=csvText(data).replace(/^\uFEFF/,"")}
+ state.crawlErrors=errors;save();
+ const wasStopped=stopped;$("crawlState").textContent=(wasStopped?"Stopped: ":"Last crawl: ")+enriched+" pages enriched, "+failed+" failed ("+side+" inventory).";
+ const result={title:wasStopped?"Crawl stopped":"Crawl summary",message:(wasStopped?"Completed page metadata was saved. ":"")+(mode==="discover"?"Discovered pages were merged into the "+side+" inventory.":"Metadata from the "+side+" inventory is ready to use for matching."),metrics:[["Pages attempted",count],["Pages enriched",enriched],["Pages failed",failed],["New URLs added",newlyAdded]],details:[["Page limit selected",limit],["Maximum planned this run",total],["Crawler",engine==="firecrawl"?"Firecrawl":"Free local HTTP"],...(errors.length?[["First issue",errors[0]]]:[])],next:"Next: crawl the other inventory if useful, then click Generate mapping suggestions to compare the enriched pages. Existing manual/AI decisions and valid approvals are retained.",actionLabel:"Generate mapping suggestions",action:()=>$("match").onclick()};
+ controller=null;closeWork();lock(false);notify("Crawl "+(wasStopped?"stopped":"finished")+": "+enriched+" enriched, "+failed+" failed.");showResult(result);
+ }catch(e){closeWork();if(busy)lock(false);notify(e.message,true,true)}finally{controller=null;closeWork();if(busy)lock(false)}
 };
-for(const side of ["old","new"]){$(side+"File").onchange=async e=>{try{let file=e.target.files[0];if(!file)return;if(file.size>20_000_000)throw Error("File exceeds 20 MB");let text=await file.text();$(side+"Text").value=text;save();notify("Imported "+file.name)}catch(err){notify(err.message,true)}finally{e.target.value=""}};$(side+"Fetch").onclick=async()=>{if(!isServer)return notify("Start the local app to fetch sitemaps.",true);let url=$(side+"Sitemap").value.trim();if(!url)return notify("Enter a sitemap URL.",true);try{url=urlParse(url).url;lock(true);controller=new AbortController();let d=await api("sitemap",{url},controller.signal);$(side+"Text").value=d.urls.join("\n");notify("Imported "+d.urls.length+" URLs."+ (d.errors.length?"\n"+d.errors.join("\n"):""),!!d.errors.length);save()}catch(e){notify(e.message,true)}finally{controller=null;lock(false)}}}
+for(const side of ["old","new"]){$(side+"File").onchange=async e=>{try{let file=e.target.files[0];if(!file)return;if(file.size>20_000_000)throw Error("File exceeds 20 MB");let text=await file.text();$(side+"Text").value=text;save();notify("Imported "+file.name+". Generate mapping suggestions after both inventories are ready.")}catch(err){notify(err.message,true)}finally{e.target.value=""}};$(side+"Fetch").onclick=async()=>{if(!isServer)return notify("Start the local app to fetch sitemaps.",true);let url=$(side+"Sitemap").value.trim();if(!url)return notify("Enter a sitemap URL.",true);try{url=urlParse(url).url;lock(true);workActivity("Fetching sitemap",1,"Reading sitemap URLs…");controller=new AbortController();let d=await api("sitemap",{url},controller.signal);if(stopped)return notify("Sitemap fetch stopped; previous inventory retained.",false,true);if(!d.urls?.length)return notify("No URLs found. Check the sitemap URL or import a file.",true,true);$(side+"Text").value=d.urls.join("\n");closeWork();lock(false);notify("Imported "+d.urls.length+" URLs. Generate mapping suggestions when both inventories are ready."+ (d.errors.length?"\n"+d.errors.join("\n"):""),!!d.errors.length);save()}catch(e){notify(stopped?"Sitemap fetch stopped; previous inventory retained.":e.message,!stopped,true)}finally{controller=null;closeWork();lock(false)}}}
 // Exports are generated locally from the current validated project. The desktop
 // app saves an actual file; browser and offline versions retain a browser save option.
 let desktopMode=false, exporting=false, exportFile=null;
@@ -272,20 +363,20 @@ $("copyExport").onclick=async()=>{
  try{await navigator.clipboard.writeText(exportFile.content);$("exportPath").hidden=false;$("exportPath").textContent="File contents copied."}
  catch(e){$("exportPath").hidden=false;$("exportBrowser").hidden=false;$("exportPath").textContent="Clipboard unavailable. Use the browser save option."}
 };
-$("importReport").onclick=()=>download("import-issues.txt",(state.importIssues||[]).join("\n"));
-$("backup").onclick=()=>{capture();download("redirect-mapper-project.json",JSON.stringify(state,null,2),"application/json")};
+$("importReport").onclick=()=>{if(!state.importIssues?.length)return notify("No import issues to download.");try{download("import-issues.txt",state.importIssues.join("\n"));notify("Import issue download requested. Check Downloads.")}catch(e){notify("Download failed: "+e.message,true)}};
+$("backup").onclick=()=>{capture();try{download("redirect-mapper-project.json",JSON.stringify(state,null,2),"application/json");notify("Project backup download requested. Check Downloads, or your browser save location.")}catch(e){notify("Backup download failed: "+e.message,true)}};
 $("restore").onchange=async e=>{try{let f=e.target.files[0];if(!f)return;if(f.size>60_000_000)throw Error("Project too large");let text=await f.text();let obj;if(f.name.toLowerCase().endsWith(".csv")){let list=csvParse(text.replace(/^\uFEFF/,""),","),h=list.shift().map(x=>x.trim().toLowerCase());let s=h.indexOf("source url"),t=h.indexOf("target url"),type=h.indexOf("redirect type");if(s<0||t<0)throw Error("Mapping CSV must have Source URL and Target URL columns");obj={version:6,rows:list.map(x=>({id:id(),source:x[s],target:x[t]||"",type:["301","302","307","308"].includes(x[type])?x[type]:"301",review:"pending",match:"Imported",confidence:null,reason:"Imported existing map; review required",candidates:[]})),targets:[],oldText:"",newText:"",oldBase:"",newBase:"",provider:"openrouter",model:"",checks:{}}}else obj=JSON.parse(text);
  if(obj.version!==6||!Array.isArray(obj.rows)||!Array.isArray(obj.targets)||obj.rows.length>50000||obj.targets.length>50000)throw Error("Invalid or unsupported project file");if(obj.rows.some(r=>!r||typeof r.source!=="string"||typeof r.target!=="string"||!["pending","approved","no","retired"].includes(r.review)||!Array.isArray(r.candidates)))throw Error("Malformed project rows");
- if(state.rows.length&&!confirm("Replace current project?"))return;snapshot();$("key").value="";$("fireKey").value="";state=obj;clearAIReport();state.checks=state.checks||{};state.meta=state.meta||{};selected.clear();page=0;hydrate();save();notify("Project opened. "+state.rows.length+" rows.")
+ if((state.rows.length||state.oldText.trim()||state.newText.trim())&&!await ask("Open project","Replace the current project with the selected file? Save a backup first if needed.",{label:"Replace project"}))return;snapshot();$("key").value="";$("fireKey").value="";state=obj;clearAIReport();clearMatchReport();state.checks=state.checks||{};state.meta=state.meta||{};selected.clear();page=0;hydrate();save();notify("Project opened. "+state.rows.length+" rows.")
  }catch(err){notify(err.message,true)}finally{e.target.value=""}};
-$("reset").onclick=()=>{if(!confirm("Start a new project? Save a project backup first if needed."))return;snapshot();$("key").value="";$("fireKey").value="";state={version:6,meta:{},rows:[],targets:[],oldText:"",newText:"",oldBase:"",newBase:"",provider:"openrouter",model:"",checks:{}};clearAIReport();selected.clear();page=0;hydrate();save();notify("New project ready.")};
+$("reset").onclick=async()=>{if(busy)return;if(!await ask("Start a new project","Replace the current project with an empty one? Save a project backup first if needed.",{label:"New project",danger:true}))return;snapshot();$("key").value="";$("fireKey").value="";state={version:6,meta:{},rows:[],targets:[],oldText:"",newText:"",oldBase:"",newBase:"",provider:"openrouter",model:"",checks:{}};clearAIReport();clearMatchReport();selected.clear();page=0;hydrate();save();notify("New project ready. Import old and new URL inventories to begin.")};
 // Synthetic, reserved example domains only. No real client inventory is bundled.
 function seedDemo(){
  const targets=["/","/about","/contact/","/services/","/services/consulting","/services/design","/services/support","/pricing","/products/","/products/starter","/products/pro","/resources/","/resources/getting-started","/resources/faq","/blog/","/blog/launch-checklist","/blog/website-tips","/careers/","/privacy","/terms"];
  const sources=targets.concat(["/consulting-services","/design-services","/customer-support","/plans","/starter-package","/professional-package","/help/getting-started","/help/frequently-asked-questions","/news/launch-checklist","/articles/website-tips","/jobs/","/about-us","/contact-us","/products/discontinued-widget","/old-discontinued-product","/products/legacy-bundle","/blog/2017-event-recap","/blog/2018-conference","/blog/2019-awards","/blog/old-office-opening","/resources/expired-offer","/resources/legacy-guide","/news/archived-announcement","/events/summer-2016","/events/winter-2017","/promotions/expired-code","/campaigns/old-landing-page","/press/2015-release","/team/former-staff","/archive/obsolete-page"]);
  state={version:6,meta:{},rows:[],targets:[],oldText:sources.map(path=>"https://old.example.com"+path).join("\n"),newText:targets.map(path=>"https://new.example.com"+path).join("\n"),oldBase:"https://old.example.com",newBase:"https://new.example.com",provider:state.provider,model:state.model,checks:{}};
 }
-$("example").onclick=()=>{capture();if((state.rows.length||state.oldText.trim()||state.newText.trim())&&!confirm("Replace the current project with a synthetic demo? Save a project backup first if needed."))return;snapshot();seedDemo();clearAIReport();selected.clear();page=0;hydrate();save();notify("Demo loaded: 50 source URLs and 20 destinations. Select Generate mapping suggestions.")};
+$("example").onclick=async()=>{if(busy)return;capture();if((state.rows.length||state.oldText.trim()||state.newText.trim())&&!await ask("Load example","Replace the current project with a synthetic example of 50 sources and 20 destinations? Save a project backup first if needed.",{label:"Load example"}))return;snapshot();seedDemo();clearAIReport();clearMatchReport();selected.clear();page=0;hydrate();save();notify("Demo loaded: 50 source URLs and 20 destinations. Select Generate mapping suggestions.")};
 for(const k of ["oldText","newText","oldBase","newBase","provider","model"])$(k).addEventListener("input",()=>save());
 let hasStoredProject=false;try{let obj=JSON.parse(localStorage.getItem(STORE)||"null");if(obj?.version===6&&Array.isArray(obj.rows)&&Array.isArray(obj.targets)){state=obj;hasStoredProject=true}}catch{}if(!hasStoredProject)seedDemo();state.meta=state.meta||{};hydrate();save();$("mode").textContent=isServer?"Local app · live checks available":"Offline mode · launch for HTTP and AI";
 
@@ -299,9 +390,13 @@ if(isServer)fetch("/api/health",{cache:"no-store"}).then(r=>r.json()).then(info=
 }).catch(()=>{});
 $("desktopQuit").onclick=async()=>{
  if(busy||exporting)return notify("Finish or stop the current operation before quitting.",true);
- if(!confirm("Save local changes and stop Redirect Mapper? Reopen the app to check for updates."))return;
+ if(!await ask("Quit Redirect Mapper","Save local changes and stop Redirect Mapper? Reopen from Applications to check for updates.",{label:"Quit app"}))return;
  save();
- if(!storageOK&&!confirm("Autosave failed. Quit only if you already saved a project backup."))return;
+ if(!storageOK&&!await ask("Autosave unavailable","Autosave failed. Quit only if you already saved a project backup.",{label:"Quit anyway",danger:true}))return;
  try{await api("desktop/quit",{});$("desktopQuit").hidden=true;notify("Redirect Mapper stopped. Close this window and reopen the app from Applications.");}
  catch(e){notify(e.message,true)}
 };
+
+document.addEventListener?.("click",e=>{
+ for(const menu of document.querySelectorAll(".action-menu[open]"))if(!menu.contains(e.target)||e.target.closest(".menu-panel button"))menu.open=false;
+});
