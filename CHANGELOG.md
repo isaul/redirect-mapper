@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Added a pinned Gitleaks history scan in GitHub Actions and a versioned, opt-in-per-clone staged secret scanning hook.
+- Expanded local credential and client-data ignore patterns and documented remediation.
+
 ## 0.7.0-dev (2026-12-29)
 
 Initial public development baseline from the v7 prototype.

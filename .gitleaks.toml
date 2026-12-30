@@ -1,0 +1,30 @@
+title = "Redirect Mapper secrets policy"
+
+# Retain all of Gitleaks' built-in detectors.
+[extend]
+useDefault = true
+
+# Explicit coverage for the optional providers used by this project.
+[[rules]]
+id = "redirect-mapper-firecrawl"
+description = "Firecrawl API token"
+regex = '''\bfc-(?:[A-Fa-f0-9]{32}|[A-Fa-f0-9]{8}(?:-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12})\b'''
+keywords = ["fc-"]
+
+[[rules]]
+id = "redirect-mapper-openrouter"
+description = "OpenRouter API token"
+regex = '''\bsk-or-v1-[A-Fa-f0-9]{64}\b'''
+keywords = ["sk-or-v1-"]
+
+[[rules]]
+id = "redirect-mapper-openai"
+description = "OpenAI project, service-account or legacy API token"
+regex = '''\bsk-(?:(?:proj|svcacct)-[A-Za-z0-9_-]{32,}|[A-Za-z0-9]{32,})'''
+keywords = ["sk-"]
+
+[[rules]]
+id = "redirect-mapper-anthropic"
+description = "Anthropic API token"
+regex = '''\bsk-ant-api[0-9]+-[A-Za-z0-9_-]{32,}'''
+keywords = ["sk-ant-api"]

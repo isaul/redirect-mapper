@@ -59,6 +59,8 @@ node tests/test_core.js
 node tests/test_workflows.js
 ```
 
+For contributors, install the [Gitleaks pre-commit hook](CONTRIBUTING.md#secret-scanning-one-time-setup-per-clone) once per clone. Secret scanning is a development safeguard, not an application runtime dependency.
+
 Node.js 20+ is only needed to run the JavaScript regression tests. Tests use synthetic data and mock provider responses, not live API credentials.
 
 ```text

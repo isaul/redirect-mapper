@@ -18,5 +18,6 @@
 - Keep proposals separate from approved mappings. Never automatically export unmatched, invalid, or uncertain redirects.
 - Maintain existing project JSON compatibility or include explicit migration code.
 - No live deployment, public hosting, client data, keys or real crawl inventories without maintainer authorization.
+- Run the documented Gitleaks history scan before publishing changes; do not bypass secret warnings.
 - Use synthetic URL fixtures. Do not log or persist API keys.
 - Prefer small PRs with clear acceptance criteria and test results. Disclose untested integrations and assumptions.

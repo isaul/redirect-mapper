@@ -7,3 +7,10 @@ The local server restricts origin/host for API requests, checks destination DNS 
 API keys must be entered only when intentionally using an optional provider. Do not paste secrets, client data, or security exploit details into public issues. Report sensitive vulnerabilities privately using GitHub private vulnerability reporting if available or another private channel agreed with the maintainer. Include a minimal non-sensitive reproduction, affected version and suggested mitigations.
 
 Generated redirect snippets must be verified in staging and are not deployed automatically.
+
+## Repository safeguards
+
+- GitHub Secret Protection and push protection should remain enabled on this public repository.
+- The Gitleaks workflow scans reachable Git history on pushes, pull requests and manual runs. The versioned local pre-commit hook scans staged changes after the per-clone installation described in [CONTRIBUTING.md](CONTRIBUTING.md).
+- Do not put real client inventories or backups in the source tree. Ignore patterns and automated scanners are complementary safeguards and do not guarantee detection.
+- If a credential is exposed, revoke/rotate it immediately, assess use in the provider's activity logs, and coordinate repository cleanup privately. Removing a file in a later commit does not revoke the secret or remove it from history.
