@@ -200,10 +200,78 @@ $("crawl").onclick=async()=>{
  }catch(e){notify(e.message,true)}finally{controller=null;lock(false)}
 };
 for(const side of ["old","new"]){$(side+"File").onchange=async e=>{try{let file=e.target.files[0];if(!file)return;if(file.size>20_000_000)throw Error("File exceeds 20 MB");let text=await file.text();$(side+"Text").value=text;save();notify("Imported "+file.name)}catch(err){notify(err.message,true)}finally{e.target.value=""}};$(side+"Fetch").onclick=async()=>{if(!isServer)return notify("Start the local app to fetch sitemaps.",true);let url=$(side+"Sitemap").value.trim();if(!url)return notify("Enter a sitemap URL.",true);try{url=urlParse(url).url;lock(true);controller=new AbortController();let d=await api("sitemap",{url},controller.signal);$(side+"Text").value=d.urls.join("\n");notify("Imported "+d.urls.length+" URLs."+ (d.errors.length?"\n"+d.errors.join("\n"):""),!!d.errors.length);save()}catch(e){notify(e.message,true)}finally{controller=null;lock(false)}}}
-$("csv").onclick=()=>{validate();download("redirect-review.csv",csvText([["Source URL","Target URL","Redirect Type","Review","Match","Similarity","Source Status","Target Status","Reason","Fallback suggestion","AI decision","AI error","Errors","Warnings"],...state.rows.map(r=>[r.source,r.target,r.review==="retired"?"410":r.type,r.review,r.match,r.confidence==null?"":Math.round(r.confidence*100),statusText(r.source),statusText(r.target),r.reason,r.fallback,r.aiDecision,r.aiError,r.errors.join(" | "),r.warnings.join(" | ")])]),"text/csv;charset=utf-8")};
-function deploy(fn){validate();if(!state.rows.some(deployable))return notify("No approved, valid redirects to export.",true);fn()}
-$("deployCsv").onclick=()=>deploy(()=>download("approved-redirects.csv",csvText([["Source URL","Target URL","Redirect Type"],...state.rows.filter(deployable).map(r=>[r.source,r.review==="retired"?"":r.target,r.review==="retired"?"410":r.type])]),"text/csv;charset=utf-8"));
-$("apache").onclick=()=>deploy(()=>download("apache-redirects.conf",apacheRules()));$("nginx").onclick=()=>deploy(()=>download("nginx-redirects.conf",nginxRules()));
+// Exports are generated locally from the current validated project. The desktop
+// app saves an actual file; browser and offline versions retain a browser save option.
+let desktopMode=false, exporting=false, exportFile=null;
+function exportNotice(title,message,{path="",review=false,browser=false,copy=false,bad=false}={}){
+ $("exportTitle").textContent=title;$("exportMessage").textContent=message;
+ $("exportPath").hidden=!path;$("exportPath").textContent=path;
+ $("exportReviewHint").hidden=!review;$("exportReviewCSV").hidden=!review;
+ $("exportBrowser").hidden=!browser;$("copyExport").hidden=!copy;
+ $("exportStatus").hidden=false;$("exportStatus").textContent=title+": "+message+(path?" "+path:"");
+ $("exportStatus").className="message section"+(bad?" problem":"");
+ if(!$("exportDialog").open)$("exportDialog").showModal();
+}
+function fullReviewCSV(){
+ return csvText([["Source URL","Target URL","Redirect Type","Review","Match","Similarity","Source Status","Target Status","Reason","Fallback suggestion","AI decision","AI error","Errors","Warnings"],...state.rows.map(r=>[r.source,r.target,r.review==="retired"?"410":r.type,r.review,r.match,r.confidence==null?"":Math.round(r.confidence*100),statusText(r.source),statusText(r.target),r.reason,r.fallback,r.aiDecision,r.aiError,r.errors.join(" | "),r.warnings.join(" | ")])]);
+}
+function approvedCSV(){return csvText([["Source URL","Target URL","Redirect Type"],...state.rows.filter(deployable).map(r=>[r.source,r.review==="retired"?"":r.target,r.review==="retired"?"410":r.type])])}
+async function browserExport(file){
+ // Native save picker is more reliable in Chromium app windows, when available.
+ if(typeof globalThis.showSaveFilePicker==="function"){
+  try{
+   const handle=await globalThis.showSaveFilePicker({suggestedName:file.name});
+   const writer=await handle.createWritable();
+   try{await writer.write(new Blob([file.content],{type:file.type}));await writer.close()}catch(e){try{await writer.abort()}catch{}throw e}
+   exportNotice("Export saved",file.description,{path:handle.name||file.name,copy:true});return;
+  }catch(e){
+   if(e.name==="AbortError"){exportNotice("Save canceled","No file was saved.",{browser:true,copy:true});return}
+   // Unsupported picker or OS denial: still offer a regular browser download.
+  }
+ }
+ try{download(file.name,file.content,file.type);exportNotice("Download requested",file.description+" Check your browser's Downloads folder. If no file appears, copy the contents or try saving again.",{path:file.name,browser:true,copy:true})}
+ catch(e){exportNotice("Unable to download","The browser could not save this file. Copy its contents or retry.",{browser:true,copy:true,bad:true})}
+}
+async function saveExport(file,forceBrowser=false){
+ if(exporting)return;
+ exporting=true;exportFile=file;
+ try{
+  if(isServer&&desktopMode&&!forceBrowser){
+   exportNotice("Saving export…","Writing "+file.name+" to your Downloads folder.");
+   try{
+    const result=await api("export",{name:file.name,content:file.content});
+    if(!result?.path)throw Error("No saved file path returned");
+    exportNotice("Export saved",file.description,{path:result.path,copy:true});return;
+   }catch(e){exportNotice("Could not save to Downloads",e.message+" You can save using the browser instead.",{browser:true,copy:true,bad:true});return}
+  }
+  await browserExport(file);
+ }finally{exporting=false}
+}
+function exportReview(){
+ if(busy||exporting)return;validate();
+ if(!state.rows.length)return exportNotice("No mappings to export","Generate or import mappings first.",{bad:true});
+ return saveExport({name:"redirect-review.csv",content:fullReviewCSV(),type:"text/csv;charset=utf-8",description:state.rows.length+" mappings included (full review, not a deployment file)."});
+}
+function deploy(name,generate,type="text/plain"){
+ if(busy||exporting)return;validate();const ready=state.rows.filter(eligible).length,retired=state.rows.filter(retiredReady).length;
+ if(!ready&&!retired){
+  const pending=state.rows.filter(r=>r.review==="pending").length,blocked=state.rows.filter(r=>["approved","retired"].includes(r.review)&&!deployable(r)).length;
+  return exportNotice("No deployment-ready mappings","0 approved, valid redirects and 0 explicit, valid 410 decisions. "+pending+" still pending review; "+blocked+" approved or retired decisions blocked by validation.",{review:!!state.rows.length,bad:true});
+ }
+ return saveExport({name,content:generate(),type,description:ready+" approved redirects and "+retired+" explicit 410 decisions exported. "+(state.rows.length-ready-retired)+" other rows excluded."});
+}
+$("csv").onclick=exportReview;
+$("deployCsv").onclick=()=>deploy("approved-redirects.csv",approvedCSV,"text/csv;charset=utf-8");
+$("apache").onclick=()=>deploy("apache-redirects.conf",apacheRules);
+$("nginx").onclick=()=>deploy("nginx-redirects.conf",nginxRules);
+$("closeExport").onclick=()=>$("exportDialog").close();
+$("exportReviewCSV").onclick=exportReview;
+$("exportBrowser").onclick=()=>{if(exportFile)return saveExport(exportFile,true)};
+$("copyExport").onclick=async()=>{
+ if(!exportFile)return;
+ try{await navigator.clipboard.writeText(exportFile.content);$("exportPath").hidden=false;$("exportPath").textContent="File contents copied."}
+ catch(e){$("exportPath").hidden=false;$("exportBrowser").hidden=false;$("exportPath").textContent="Clipboard unavailable. Use the browser save option."}
+};
 $("importReport").onclick=()=>download("import-issues.txt",(state.importIssues||[]).join("\n"));
 $("backup").onclick=()=>{capture();download("redirect-mapper-project.json",JSON.stringify(state,null,2),"application/json")};
 $("restore").onchange=async e=>{try{let f=e.target.files[0];if(!f)return;if(f.size>60_000_000)throw Error("Project too large");let text=await f.text();let obj;if(f.name.toLowerCase().endsWith(".csv")){let list=csvParse(text.replace(/^\uFEFF/,""),","),h=list.shift().map(x=>x.trim().toLowerCase());let s=h.indexOf("source url"),t=h.indexOf("target url"),type=h.indexOf("redirect type");if(s<0||t<0)throw Error("Mapping CSV must have Source URL and Target URL columns");obj={version:6,rows:list.map(x=>({id:id(),source:x[s],target:x[t]||"",type:["301","302","307","308"].includes(x[type])?x[type]:"301",review:"pending",match:"Imported",confidence:null,reason:"Imported existing map; review required",candidates:[]})),targets:[],oldText:"",newText:"",oldBase:"",newBase:"",provider:"openrouter",model:"",checks:{}}}else obj=JSON.parse(text);
@@ -225,11 +293,12 @@ let hasStoredProject=false;try{let obj=JSON.parse(localStorage.getItem(STORE)||"
 if(isServer)fetch("/api/health",{cache:"no-store"}).then(r=>r.json()).then(info=>{
  if(info.app==="redirect-mapper"){
   $("appVersion").textContent=info.version;
-  $("desktopQuit").hidden=!info.desktop;
+  desktopMode=info.desktop===true;
+  $("desktopQuit").hidden=!desktopMode;
  }
 }).catch(()=>{});
 $("desktopQuit").onclick=async()=>{
- if(busy)return notify("Stop the current operation before quitting.",true);
+ if(busy||exporting)return notify("Finish or stop the current operation before quitting.",true);
  if(!confirm("Save local changes and stop Redirect Mapper? Reopen the app to check for updates."))return;
  save();
  if(!storageOK&&!confirm("Autosave failed. Quit only if you already saved a project backup."))return;

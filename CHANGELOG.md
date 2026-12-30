@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.3-dev
+
+- Center AI review progress in the viewport.
+- Explain empty deployment exports in a centered dialog rather than a distant notification, including pending and blocked counts.
+- Save CSV, Apache and Nginx exports directly to the local Downloads folder in desktop mode, confirm the actual filename, and never overwrite existing files. Offer browser saving and copying if direct saving fails.
+
 ## 0.7.2-dev
 
 - Added an animated AI review indicator, persistent on-screen batch progress and a completion report covering equivalent suggestions, unresolved destinations, retries, and interruptions.

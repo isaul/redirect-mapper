@@ -6,7 +6,7 @@
 .spinner[hidden],.ai-activity[hidden]{display:none}
 @keyframes ai-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.spinner{animation:none}}
-.ai-activity{position:fixed;right:18px;bottom:18px;z-index:100;width:min(390px,calc(100vw - 36px));box-sizing:border-box;background:#fff;border:1px solid #bbd1d3;border-radius:12px;padding:16px;box-shadow:0 8px 32px #172b3a26;color:#233d42}
+.ai-activity{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);max-height:calc(100vh - 36px);overflow:auto;z-index:100;width:min(440px,calc(100vw - 36px));box-sizing:border-box;background:#fff;border:1px solid #bbd1d3;border-radius:12px;padding:16px;box-shadow:0 8px 32px #172b3a26;color:#233d42}
 .ai-activity p{margin:10px 0 6px}.ai-activity progress{width:100%;height:12px;margin:0 0 12px;accent-color:#167c80}
 .ai-summary{width:min(650px,calc(100vw - 32px));box-sizing:border-box}
 .ai-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:16px 0}
@@ -17,3 +17,5 @@
 .ai-summary-details dd{font-weight:700;text-align:right;padding-left:18px}
 .sort-controls{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
 .sort-controls button[aria-pressed=true]{background:#dcefee;border-color:#7eb4b4;color:#1d4e50}
+
+.export-dialog{width:min(570px,calc(100vw - 32px));overflow-wrap:anywhere}.export-dialog p{margin:12px 0}.export-dialog .row{margin-top:14px}.export-dialog .subtle{line-height:1.5}.export-dialog #exportPath{white-space:pre-wrap;overflow-wrap:anywhere}

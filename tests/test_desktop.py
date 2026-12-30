@@ -98,7 +98,8 @@ class DesktopTests(unittest.TestCase):
             opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
             def quit_request(origin):
                 return urllib.request.Request(base+"/api/desktop/quit",data=b"{}",headers={"Content-Type":"application/json","Origin":origin})
-            child=desktop.start_server(source,port)
+            with patch.dict("os.environ",{"HOME":t}):
+                child=desktop.start_server(source,port)
             self.assertTrue(child)
             try:
                 info=desktop.health(port)
@@ -109,6 +110,24 @@ class DesktopTests(unittest.TestCase):
                 with self.assertRaises(urllib.error.HTTPError) as error:
                     opener.open(quit_request("https://example.com"),timeout=2)
                 self.assertEqual(error.exception.code,403)
+                def export_request(origin,name="approved-redirects.csv",content="synthetic export"):
+                    return urllib.request.Request(base+"/api/export",data=json.dumps({"name":name,"content":content}).encode(),headers={"Content-Type":"application/json","Origin":origin})
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    opener.open(export_request("https://example.com"),timeout=2)
+                self.assertEqual(error.exception.code,403)
+                self.assertFalse((Path(t)/"Downloads").exists())
+                for name in ("approved-redirects.csv","apache-redirects.conf","nginx-redirects.conf","redirect-review.csv"):
+                    with opener.open(export_request(base,name),timeout=2) as response:
+                        result=json.load(response)
+                    self.assertEqual(Path(result["path"]),Path(t)/"Downloads"/name)
+                    self.assertEqual(Path(result["path"]).read_text(),"synthetic export")
+                with opener.open(export_request(base,content="second export"),timeout=2) as response:
+                    second=json.load(response)
+                self.assertEqual(Path(second["path"]).name,"approved-redirects (1).csv")
+                self.assertEqual((Path(t)/"Downloads"/"approved-redirects.csv").read_text(),"synthetic export")
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    opener.open(export_request(base,"../invalid.csv"),timeout=2)
+                self.assertEqual(error.exception.code,400)
             finally:
                 with opener.open(quit_request(base),timeout=2) as response:
                     self.assertTrue(json.load(response)["ok"])
