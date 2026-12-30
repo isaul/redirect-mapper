@@ -1,0 +1,26 @@
+REDIRECT MAPPER FOR MAC
+
+1. Unzip the complete archive. If macOS restricts access to Downloads, move the
+   extracted Redirect Mapper Installer folder into your home folder.
+2. Double-click Install Redirect Mapper.command. It builds the macOS app using
+   Apple's built-in tools and installs it in your user's Applications folder.
+   Terminal may briefly appear during this one-time installation.
+3. Open Finder, choose Go > Home, then Applications. Double-click Redirect
+   Mapper.app. Drag it to the Dock if desired.
+
+When Chrome is installed, the app opens a dedicated Chrome application window
+using the usual browser profile. Otherwise it uses your default browser.
+Python 3.9+ must already be installed. No pip packages are required.
+
+Use the Quit app button when finished. The next launch checks the published
+GitHub update channel automatically, installs only a newer verified source
+snapshot, and keeps the previous version if downloading or starting fails.
+If offline, it uses the local copy. The project is not uploaded to GitHub.
+Closing the browser window alone does not stop the local server.
+
+The app is built locally and ad-hoc signed, not Apple-notarized. macOS may
+show a warning. Only open software you trust. Do not disable Gatekeeper.
+
+If you have an existing Redirect Mapper project in your browser, save a JSON
+backup before switching. The app uses the same 127.0.0.1:8765 origin, but browser
+profile differences may require opening the backup.

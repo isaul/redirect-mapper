@@ -38,6 +38,12 @@ The app builds the frontend and opens [http://127.0.0.1:8765/](http://127.0.0.1:
 
 If port 8765 is in use, set `REDIRECT_MAPPER_PORT` before launching. Keep using the same port and browser profile for local project persistence.
 
+## Mac desktop app
+
+See [macOS installation and updates](macos/INSTALL.txt) for the one-time desktop installer. It creates a Finder-launchable application in your personal Applications folder without requiring Xcode, opens the existing interface in a Chrome app window (or default browser), and uses the same local origin. Python 3.9+ is required.
+
+Use **Quit app** before closing the app window so its local server stops. On the next open, the launcher checks an intentional, versioned GitHub update channel and retains a previous verified version if an update fails. No project data or provider keys are sent to GitHub. The launcher is locally built and ad-hoc signed, not notarized.
+
 ## Workflow
 
 1. Import sources and candidate destinations, including old/new base origins for relative paths.
