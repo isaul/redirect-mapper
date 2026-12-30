@@ -11,7 +11,7 @@ This roadmap is prioritized for reliability before more automation. Scope and da
 | P1 | Scalable candidate ranking | Evaluate metadata-weighted retrieval and optional embeddings or semantic reranking with clear cost controls. |
 | P1 | Crawl improvements | Add per-origin throttling, configurable discovery, more reliable historical metadata imports and crawl diagnostics. |
 | P1 | Project persistence | Add optional local SQLite multi-project storage, explicit naming, schema migrations and import/export integrity. |
-| P2 | Packaging and releases | Generate reproducible offline HTML, portable ZIP and tagged prerelease builds; investigate native launchers. |
+| P2 | Packaging and releases | Initial macOS installer and channel tooling added; verify on real Mac, then investigate Developer ID signing and notarization, self-contained Python runtime and tagged prereleases. |
 | P2 | Integration formats | Add tested CMS/CDN-specific exports and imported redirect lists, with explicit status-code compatibility. |
 | P2 | Hosted architecture research | Assess auth, tenancy, egress/SSRF protection, secrets, durable jobs, storage and quotas before considering deployment. |
 

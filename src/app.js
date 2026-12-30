@@ -164,3 +164,19 @@ $("reset").onclick=()=>{if(!confirm("Start a new project? Save a project backup 
 $("example").onclick=()=>{if(state.rows.length&&!confirm("Replace current inventories with a demonstration?"))return;$("oldBase").value="https://old.example.com";$("newBase").value="https://new.example.com";$("oldText").value="/services/packing\n/about\n/movers/seattle\n/old-discontinued-product\n/blog/moving-tips\n/contact/";$("newText").value="/packing-services\n/about\n/seattle-moving-company\n/resources/moving-tips\n/contact/";save();notify("Example loaded. Select Generate mapping suggestions.")};
 for(const k of ["oldText","newText","oldBase","newBase","provider","model"])$(k).addEventListener("input",()=>save());
 try{let obj=JSON.parse(localStorage.getItem(STORE)||"null");if(obj?.version===6&&Array.isArray(obj.rows)&&Array.isArray(obj.targets))state=obj}catch{}state.meta=state.meta||{};hydrate();save();$("mode").textContent=isServer?"Local app · live checks available":"Offline mode · launch for HTTP and AI";
+
+// Desktop mode preserves the existing 127.0.0.1 origin and autosave.
+if(isServer)fetch("/api/health",{cache:"no-store"}).then(r=>r.json()).then(info=>{
+ if(info.app==="redirect-mapper"){
+  $("appVersion").textContent=info.version;
+  $("desktopQuit").hidden=!info.desktop;
+ }
+}).catch(()=>{});
+$("desktopQuit").onclick=async()=>{
+ if(busy)return notify("Stop the current operation before quitting.",true);
+ if(!confirm("Save local changes and stop Redirect Mapper? Reopen the app to check for updates."))return;
+ save();
+ if(!storageOK&&!confirm("Autosave failed. Quit only if you already saved a project backup."))return;
+ try{await api("desktop/quit",{});$("desktopQuit").hidden=true;notify("Redirect Mapper stopped. Close this window and reopen the app from Applications.");}
+ catch(e){notify(e.message,true)}
+};

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1-dev
+
+- Added a one-time macOS app installer, dedicated Chrome app-window launch, and a safe published source-update channel with rollback.
+- Added desktop-only quit control and server identity checks. Existing browser storage origin is unchanged.
+
 ## Unreleased
 
 - Added a pinned Gitleaks history scan in GitHub Actions and a versioned, opt-in-per-clone staged secret scanning hook.

@@ -14,3 +14,7 @@ Generated redirect snippets must be verified in staging and are not deployed aut
 - The Gitleaks workflow scans reachable Git history on pushes, pull requests and manual runs. The versioned local pre-commit hook scans staged changes after the per-clone installation described in [CONTRIBUTING.md](CONTRIBUTING.md).
 - Do not put real client inventories or backups in the source tree. Ignore patterns and automated scanners are complementary safeguards and do not guarantee detection.
 - If a credential is exposed, revoke/rotate it immediately, assess use in the provider's activity logs, and coordinate repository cleanup privately. Removing a file in a later commit does not revoke the secret or remove it from history.
+
+## Desktop updates
+
+The desktop updater uses fixed public GitHub URLs over TLS, a monotonic release sequence, a pinned Git commit and SHA-256 verification of an exact runtime file allowlist. It installs into a separate per-user Application Support folder, verifies local source files, and retains a last-known-working or bundled fallback. No API keys or local project data are transmitted to GitHub. It does not deploy unreviewed branch changes automatically. These checks detect incomplete or altered downloads but are not a signature independent of the trusted GitHub repository; restrict repository write access and protect the update channel. The installer is locally ad-hoc signed and not Apple-notarized.

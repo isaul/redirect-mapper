@@ -11,6 +11,8 @@ import urllib.request, urllib.error
 
 ROOT = Path(__file__).resolve().parent
 PORT = int(os.environ.get("REDIRECT_MAPPER_PORT", "8765"))
+DESKTOP_INSTANCE = os.environ.get("REDIRECT_MAPPER_DESKTOP_INSTANCE", "")
+VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip() if (ROOT / "VERSION").is_file() else "development"
 MAX_BODY = 2_000_000
 MAX_XML = 8_000_000
 PROVIDERS = {
@@ -240,7 +242,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.valid_host(): return self.send(403,{"error":"Invalid host"})
         if self.path=="/": return self.send(200,(ROOT/"RedirectMapper.html").read_bytes(),"text/html; charset=utf-8")
-        if self.path=="/api/health": return self.send(200,{"ok":True})
+        if self.path=="/api/health": return self.send(200,{"ok":True,"app":"redirect-mapper","version":VERSION,"desktop":bool(DESKTOP_INSTANCE),"instance":DESKTOP_INSTANCE})
         return self.send(404,{"error":"Not found"})
     def do_POST(self):
         if not self.valid_host() or self.headers.get("Origin") not in (f"http://127.0.0.1:{PORT}",f"http://localhost:{PORT}"):
@@ -250,6 +252,11 @@ class Handler(BaseHTTPRequestHandler):
             length=int(self.headers.get("Content-Length","0"))
             if not 0 < length <= MAX_BODY: raise ValueError("Invalid request size")
             data=json.loads(self.rfile.read(length))
+            if self.path=="/api/desktop/quit":
+                if not DESKTOP_INSTANCE: return self.send(404,{"error":"Desktop mode is not active"})
+                self.send(200,{"ok":True})
+                threading.Thread(target=self.server.shutdown,daemon=True).start()
+                return
             if self.path=="/api/check":
                 urls=data.get("urls")
                 if not isinstance(urls,list) or len(urls)>12 or any(not isinstance(u,str) or len(u)>8192 for u in urls): raise ValueError("Invalid URL batch")
