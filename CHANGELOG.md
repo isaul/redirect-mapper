@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.2-dev
+
+- Added an animated AI review indicator, persistent on-screen batch progress and a completion report covering equivalent suggestions, unresolved destinations, retries, and interruptions.
+- Added one-click similarity sorting in both directions, with unscored rows placed last.
+- Added a synthetic, 50-source / 20-destination demo using reserved example domains for first launch and Load example. Existing saved projects remain intact.
+
 ## 0.7.1-dev
 
 - Added a one-time macOS app installer, dedicated Chrome app-window launch, and a safe published source-update channel with rollback.
