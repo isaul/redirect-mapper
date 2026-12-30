@@ -14,6 +14,8 @@ PORT = int(os.environ.get("REDIRECT_MAPPER_PORT", "8765"))
 DESKTOP_INSTANCE = os.environ.get("REDIRECT_MAPPER_DESKTOP_INSTANCE", "")
 VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip() if (ROOT / "VERSION").is_file() else "development"
 MAX_BODY = 2_000_000
+MAX_EXPORT_BODY = 64_000_000
+EXPORT_NAMES = frozenset(("redirect-review.csv", "approved-redirects.csv", "apache-redirects.conf", "nginx-redirects.conf"))
 MAX_XML = 8_000_000
 PROVIDERS = {
     "openrouter": "https://openrouter.ai/api/v1/chat/completions",
@@ -224,6 +226,36 @@ def ai(data):
     if not isinstance(parsed.get("matches"),list): raise ValueError("Model returned invalid JSON structure")
     return parsed
 
+def save_export(data, directory=None):
+    """Save a user-triggered export locally, without overwriting any existing file."""
+    if not isinstance(data, dict) or not isinstance(data.get("name"), str) or data["name"] not in EXPORT_NAMES:
+        raise ValueError("Unsupported export filename")
+    if not isinstance(data.get("content"), str) or not data["content"]:
+        raise ValueError("Missing export content")
+    content = data["content"].encode("utf-8")
+    if len(content) > MAX_EXPORT_BODY:
+        raise ValueError("Export is too large for direct saving")
+    directory = Path(directory) if directory is not None else Path.home() / "Downloads"
+    directory.mkdir(exist_ok=True)
+    name = Path(data["name"])
+    for i in range(1000):
+        target = directory / (name.name if i == 0 else f"{name.stem} ({i}){name.suffix}")
+        try:
+            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            continue
+        try:
+            with os.fdopen(fd, "wb") as out:
+                out.write(content)
+        except BaseException:
+            try:
+                target.unlink()
+            except OSError:
+                pass
+            raise
+        return {"path": str(target), "bytes": len(content)}
+    raise ValueError("Too many files with this name; move previous exports and try again")
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args): pass
     def valid_host(self):
@@ -250,13 +282,19 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Content-Type","").split(";")[0]!="application/json": return self.send(415,{"error":"JSON required"})
         try:
             length=int(self.headers.get("Content-Length","0"))
-            if not 0 < length <= MAX_BODY: raise ValueError("Invalid request size")
+            limit = MAX_EXPORT_BODY if self.path=="/api/export" and DESKTOP_INSTANCE else MAX_BODY
+            if not 0 < length <= limit: raise ValueError("Invalid request size")
             data=json.loads(self.rfile.read(length))
             if self.path=="/api/desktop/quit":
                 if not DESKTOP_INSTANCE: return self.send(404,{"error":"Desktop mode is not active"})
                 self.send(200,{"ok":True})
                 threading.Thread(target=self.server.shutdown,daemon=True).start()
                 return
+            if self.path=="/api/export":
+                if not DESKTOP_INSTANCE: return self.send(404,{"error":"Desktop mode is not active"})
+                try: return self.send(200,save_export(data))
+                except PermissionError: return self.send(403,{"error":"macOS did not allow access to Downloads."})
+                except OSError: return self.send(500,{"error":"Could not write to Downloads."})
             if self.path=="/api/check":
                 urls=data.get("urls")
                 if not isinstance(urls,list) or len(urls)>12 or any(not isinstance(u,str) or len(u)>8192 for u in urls): raise ValueError("Invalid URL batch")

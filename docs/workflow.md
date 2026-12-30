@@ -31,3 +31,5 @@ Apache 2.4 snippets assume .htaccess and conventional direct TLS, and may need c
 Project data is saved in browser local storage on a best-effort basis. Use Save project to create a portable JSON backup. Browser storage is tied to device, profile and origin/port; clearing it clears the automatic copy.
 
 AI review now shows a floating progress panel and a final summary. Use **Last AI review report** to reopen the run summary in the current session. Similarity sorting is available directly in the Match & review column header; unscored rows remain last. A fresh project installation opens with synthetic example.com inventories (50 sources and 20 destinations); existing saved projects are not replaced.
+
+Deployment export buttons display a centered explanation when no rows are eligible and offer the full review CSV as an alternative. On the desktop app, CSV and server-rule exports save directly to Downloads with a unique filename and report the actual path. If macOS denies access, use the browser save option or copy the file contents. Browser-only mode uses its native save picker when available, otherwise a regular browser download.

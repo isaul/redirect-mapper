@@ -1,7 +1,24 @@
 import unittest, sys
-from mapper import walk, public_address, PageParser, firecrawl_page, ai
+from mapper import walk, public_address, PageParser, firecrawl_page, ai, save_export
+from pathlib import Path
+import tempfile
 from unittest.mock import patch
 class Tests(unittest.TestCase):
+ def test_save_export_no_overwrite(self):
+  with tempfile.TemporaryDirectory() as t:
+   folder=Path(t)
+   first=save_export({"name":"approved-redirects.csv","content":"example"},folder)
+   second=save_export({"name":"approved-redirects.csv","content":"second"},folder)
+   self.assertEqual(Path(first["path"]).read_text(),"example")
+   self.assertEqual(Path(second["path"]).name,"approved-redirects (1).csv")
+   self.assertEqual(Path(second["path"]).read_text(),"second")
+   for name in ("../approved-redirects.csv","bogus.conf","/tmp/redirect-review.csv"):
+    with self.assertRaises(ValueError):save_export({"name":name,"content":"x"},folder)
+   # Never follow an existing destination symlink.
+   (folder/"nginx-redirects.conf").symlink_to(first["path"])
+   result=save_export({"name":"nginx-redirects.conf","content":"rules"},folder)
+   self.assertEqual(Path(result["path"]).name,"nginx-redirects (1).conf")
+   self.assertEqual(Path(first["path"]).read_text(),"example")
  def test_hops(self):
   def f(u,b):
    return {"https://example.com/a":(301,"/b",b""),"https://example.com/b":(302,"https://example.com/c",b""),"https://example.com/c":(200,None,b"ok")}[u]

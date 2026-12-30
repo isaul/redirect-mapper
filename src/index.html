@@ -20,7 +20,7 @@
 <div class="tablewrap"><table><colgroup><col style="width:38px"><col style="width:27%"><col style="width:34%"><col style="width:13%"><col style="width:82px"><col></colgroup><thead><tr><th><input id="selectAll" type="checkbox" aria-label="Select visible rows"></th><th>Source URL</th><th>Destination</th><th><div class="sort-controls"><button class="tiny" id="sortReview" title="Sort by match and review">Match &amp; review ↕</button><button class="tiny" id="sortSimilarity" title="Sort by similarity, highest first">Similarity ↕</button></div></th><th>Type</th><th>Actions</th></tr></thead><tbody id="rows"></tbody></table></div>
 <div class="row spread section"><span id="pagination" class="subtle"></span><div class="row"><button id="prev">Previous</button><button id="next">Next</button></div></div>
 </section>
-<section class="panel"><h2>Export</h2><p class="subtle">Full review CSV includes all decisions. Deployment exports include approved, valid redirects and explicitly retired (410) sources only. Relative URLs use their specified base or the server receiving the rules. Exact paths and query strings are matched; queryless rules do not catch requests with query parameters.</p><div class="row section"><button id="csv">Download full review CSV</button><button id="deployCsv" class="primary">Download approved redirects CSV</button><button id="apache">Download Apache rules</button><button id="nginx">Download Nginx rules</button></div><p id="exportInfo" class="message section"></p><details class="section"><summary>Preview Apache / Nginx rules</summary><div class="layout section"><div><h3>Apache 2.4 (.htaccess)</h3><pre class="code" id="apCode"></pre></div><div><h3>Nginx (server blocks)</h3><pre class="code" id="ngCode"></pre></div></div></details></section>
+<section class="panel"><h2>Export</h2><p class="subtle">Full review CSV includes all decisions. Deployment exports include approved, valid redirects and explicitly retired (410) sources only. Relative URLs use their specified base or the server receiving the rules. Exact paths and query strings are matched; queryless rules do not catch requests with query parameters.</p><div class="row section"><button id="csv">Download full review CSV</button><button id="deployCsv" class="primary">Download approved redirects CSV</button><button id="apache">Download Apache rules</button><button id="nginx">Download Nginx rules</button></div><p id="exportInfo" class="message section"></p><p id="exportStatus" class="message section" role="status" aria-live="polite" hidden></p><details class="section"><summary>Preview Apache / Nginx rules</summary><div class="layout section"><div><h3>Apache 2.4 (.htaccess)</h3><pre class="code" id="apCode"></pre></div><div><h3>Nginx (server blocks)</h3><pre class="code" id="ngCode"></pre></div></div></details></section>
 </main><dialog id="choices"><div class="row spread"><h2>Choose a destination</h2><button id="closeChoices">Close</button></div><div id="choiceSource" class="url section"></div><input id="candidateSearch" class="section" style="width:100%" placeholder="Search all destinations" aria-label="Search destinations"><div id="candidateList" class="section" style="max-height:50vh;overflow:auto"></div></dialog>
 <aside id="aiActivity" class="ai-activity" hidden aria-label="AI review progress">
   <div class="row"><span class="spinner" aria-hidden="true"></span><strong id="aiActivityTitle">AI review in progress</strong></div>
@@ -28,6 +28,17 @@
   <progress id="aiActivityProgress" aria-label="AI review completion" value="0" max="1"></progress>
   <div class="row spread"><span id="aiActivityCounts" class="subtle"></span><button id="aiActivityStop">Stop review</button></div>
 </aside>
+<dialog id="exportDialog" class="export-dialog" aria-labelledby="exportTitle">
+  <div class="row spread"><h2 id="exportTitle">Export</h2><button id="closeExport" autofocus>Close</button></div>
+  <p id="exportMessage" role="status"></p>
+  <p id="exportPath" class="subtle" hidden></p>
+  <p id="exportReviewHint" class="subtle" hidden>AI and local suggestions must be approved before deployment. Review the mappings and resolve any blocking issues, or download the full review CSV to inspect all rows.</p>
+  <div class="row">
+    <button id="exportReviewCSV" class="primary" hidden>Download full review CSV</button>
+    <button id="exportBrowser" class="primary" hidden>Save using browser</button>
+    <button id="copyExport" hidden>Copy file contents</button>
+  </div>
+</dialog>
 <dialog id="aiSummary" class="ai-summary" aria-labelledby="aiSummaryTitle">
   <div class="row spread"><h2 id="aiSummaryTitle">AI review summary</h2><button id="closeAIReport" autofocus>Close</button></div>
   <p id="aiSummaryStatus" role="status"></p>
