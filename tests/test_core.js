@@ -1,7 +1,8 @@
 const fs = require("fs"), vm=require("vm"), assert=require("assert"), path=require("path");
 const els=new Map();
-function el(id){if(!els.has(id))els.set(id,{value:id==="pageSize"?"50":id==="filter"?"all":"",checked:false,hidden:false,addEventListener(){},setAttribute(k,v){this[k]=v},showModal(){this.open=true},close(){this.open=false}});return els.get(id)}
-const context={console,URL,Set,Map,Date,Math,JSON,localStorage:{getItem(){return null},setItem(){}},document:{getElementById:el},location:{protocol:"file:",hostname:""},setTimeout,confirm:()=>true,prompt:()=>null,globalThis:null};context.globalThis=context;vm.createContext(context);
+let autoConfirm=true;
+function el(id){if(!els.has(id))els.set(id,{value:id==="pageSize"?"50":id==="filter"?"all":"",checked:false,hidden:false,addEventListener(){},setAttribute(k,v){this[k]=v},showModal(){this.open=true;if(id==="actionDialog"&&autoConfirm)queueMicrotask(()=>el("actionConfirm").onclick())},close(){this.open=false}});return els.get(id)}
+const context={console,URL,Set,Map,Date,Math,JSON,localStorage:{getItem(){return null},setItem(){}},document:{getElementById:el},location:{protocol:"file:",hostname:""},setTimeout:(fn,ms)=>{const timer=setTimeout(fn,ms);if(ms>1000)timer.unref();return timer},clearTimeout,confirm:()=>{throw Error("Unexpected native confirm")},prompt:()=>{throw Error("Unexpected native prompt")},globalThis:null};context.globalThis=context;vm.createContext(context);
 const js=fs.readFileSync(path.join(__dirname,"..","RedirectMapper.html"),"utf8").split("<script>")[1].split("</script>")[0];vm.runInContext(js,context);
 const run=s=>vm.runInContext(s,context);
 function equal(expr,val){assert.deepStrictEqual(JSON.parse(JSON.stringify(run(expr))),val,expr)}
@@ -17,7 +18,11 @@ equal('state.oldText.split("\\n").length',50);
 equal('state.newText.split("\\n").length',20);
 assert(run('state.oldText.split("\\n").every(u=>new URL(u).hostname==="old.example.com")'));
 assert(run('state.newText.split("\\n").every(u=>new URL(u).hostname==="new.example.com")'));
-await run('$("example").onclick();$("match").onclick()');
+await run('$("example").onclick()');await run('$("match").onclick()');
+ assert.equal(el("resultTitle").textContent,"Mapping suggestions generated");assert.equal(el("resultDialog").open,true);
+ assert(run('lastMatchReport.metrics[0][1]===50&&lastMatchReport.metrics[1][1]===20'));
+ assert(run('lastMatchReport.metrics.slice(2,5).reduce((n,x)=>n+x[1],0)===50'));
+ el("closeResult").onclick();
 equal('state.rows.length',50);
 equal('state.targets.length',20);
 equal('state.rows.find(r=>r.source.includes("discontinued")).target',"");
@@ -27,12 +32,12 @@ run('$("sortSimilarity").onclick()');equal('$("sort").value',"scoreDesc");
 assert(run('filtered().every((r,i,a)=>!i||compareSimilarity(a[i-1],r,-1)<=0)'));
 run('$("sortSimilarity").onclick()');equal('$("sort").value',"scoreAsc");
 assert(run('filtered().every((r,i,a)=>!i||compareSimilarity(a[i-1],r,1)<=0)'));
-run('$("sort").value="original";$("approveStrong").onclick()');
+await run('$("sort").value="original";$("approveStrong").onclick()');
 assert(run('state.rows.filter(eligible).length>=1'));
 assert(run('apacheRules().includes("RewriteCond %{HTTP_HOST}")'));
 assert(run('nginxRules().includes("$request_uri")'));
 run('$("oldBase").value="https://example.com";$("newBase").value="https://example.com";$("oldText").value="/a\\n/b\\n/same\\n/Old\\n/prod?id=1";$("newText").value="/a2\\n/b2\\n/same\\n/old\\n/prod?id=2"');
-await run('$("match").onclick()');
+await run('$("match").onclick()');el("closeResult").onclick();
 equal('state.rows.find(r=>r.source.endsWith("/same")).review',"no");
 equal('state.rows.find(r=>r.source.endsWith("/Old")).review',"pending");
 equal('state.rows.find(r=>r.source.includes("id=1")).review',"pending");
@@ -44,5 +49,10 @@ run('(()=>{let a=state.rows[0];applyTarget(a,"https://example.com/final");a.revi
 assert(run('state.rows[0].errors.length===0'));
 run('state.checks["https://example.com/final"]={finalStatus:404,hops:[{status:404}]};changed()');
 assert(run('!eligible(state.rows[0]) && state.rows[0].errors.includes("Target check failed: 404")'));
-console.log("PASS: URL identity, CSV parsing, demo matching, domain migration, approval, rules generation, loops, chains, live target blocking");
+// A cancellation leaves the current mapping table and decisions intact.
+ const before=run('JSON.stringify(state.rows)');
+ autoConfirm=false;const askReset=run('$("reset").onclick()');assert.equal(el("actionTitle").textContent,"Start a new project");el("actionCancel").onclick();await askReset;assert.equal(run('JSON.stringify(state.rows)'),before);
+ autoConfirm=true;
+ run('$("bulkApprove").onclick()');assert(el("toastMessage").textContent.includes("Select one or more"));
+ console.log("PASS: custom cancellation, no-selection feedback, matching summary, URL identity, CSV parsing, demo matching, domain migration, approval, rules generation, loops, chains, live target blocking");
 })().catch(e=>{console.error(e);process.exit(1)});
