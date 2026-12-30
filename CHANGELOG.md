@@ -1,0 +1,15 @@
+# Changelog
+
+## 0.7.0-dev (2026-12-29)
+
+Initial public development baseline from the v7 prototype.
+
+- Separated editable frontend source from the generated HTML; dependency-free build.
+- Added URL suggestions, directory grouping, match/status sorting and cross-page bulk review.
+- Distinguished direct suggestions, section fallbacks, no-equivalent decisions and explicit retirement.
+- Added broader AI candidate catalogs, smaller batches, explicit retry and preserved completed results.
+- Added direct metadata crawl, bounded link discovery and optional Firecrawl integration.
+- Added CSV, Apache/Nginx outputs, loop/chain validation, local autosave and project backups.
+- Added Python and JavaScript regression tests, documentation and CI configuration.
+
+Known gaps: real browser end-to-end tests, live provider integration, large-site benchmarking, and server-specific rule execution validation.

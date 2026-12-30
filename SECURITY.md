@@ -1,0 +1,9 @@
+# Security
+
+Redirect Mapper is designed for local use only. It is not audited or hardened for public internet exposure. Do not bind it to a public interface or operate it as a multi-user service.
+
+The local server restricts origin/host for API requests, checks destination DNS and blocks private/reserved network destinations for direct crawling, and bounds request batches. These are defense-in-depth controls, not guarantees. Use the latest version and only crawl websites you are authorized to audit.
+
+API keys must be entered only when intentionally using an optional provider. Do not paste secrets, client data, or security exploit details into public issues. Report sensitive vulnerabilities privately using GitHub private vulnerability reporting if available or another private channel agreed with the maintainer. Include a minimal non-sensitive reproduction, affected version and suggested mitigations.
+
+Generated redirect snippets must be verified in staging and are not deployed automatically.

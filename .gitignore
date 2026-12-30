@@ -1,0 +1,36 @@
+# Python and JS/tooling
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+node_modules/
+.coverage
+coverage/
+# Generated builds
+/RedirectMapper.html
+/dist/
+/build/
+*.zip
+# Project data, local credentials and exports
+.env
+.env.*
+!.env.example
+*.local.json
+redirect-mapper-project*.json
+redirect-review*.csv
+approved-redirects*.csv
+import-issues*.txt
+apache-redirects*.conf
+nginx-redirects*.conf
+/data/
+/projects/
+/exports/
+/uploads/
+*.har
+*.log
+# Editor and OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
